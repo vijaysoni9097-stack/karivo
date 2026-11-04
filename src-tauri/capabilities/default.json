@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "main",
+  "description": "Local Karivo window. Files are handled by native backup commands.",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}

@@ -1,0 +1,14 @@
+CREATE TABLE shop (id INTEGER PRIMARY KEY CHECK(id=1), name TEXT NOT NULL, owner TEXT NOT NULL, currency TEXT NOT NULL DEFAULT 'INR');
+CREATE TABLE users (id INTEGER PRIMARY KEY CHECK(id=1), username TEXT NOT NULL, password_hash TEXT NOT NULL);
+CREATE TABLE item_types (id TEXT PRIMARY KEY, metal TEXT NOT NULL CHECK(metal IN ('gold','silver')), name TEXT NOT NULL COLLATE NOCASE, active INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0,1)), UNIQUE(metal,name));
+CREATE TABLE rates (id TEXT PRIMARY KEY, metal TEXT NOT NULL CHECK(metal IN ('gold','silver')), date TEXT NOT NULL, amount INTEGER NOT NULL CHECK(amount>0), created_at TEXT NOT NULL);
+CREATE INDEX rates_lookup ON rates(metal,date,created_at);
+CREATE TABLE parties (id TEXT PRIMARY KEY, name TEXT NOT NULL COLLATE NOCASE UNIQUE, phone TEXT NOT NULL DEFAULT '');
+CREATE TABLE bills (id TEXT PRIMARY KEY, number TEXT NOT NULL UNIQUE, kind TEXT NOT NULL CHECK(kind IN ('sale','purchase')), date TEXT NOT NULL, party_id TEXT NOT NULL REFERENCES parties(id), total INTEGER NOT NULL CHECK(total>=0), status TEXT NOT NULL DEFAULT 'posted' CHECK(status IN ('posted','void')), note TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL);
+CREATE TABLE bill_lines (id TEXT PRIMARY KEY, bill_id TEXT NOT NULL REFERENCES bills(id), item_type_id TEXT NOT NULL REFERENCES item_types(id), item_name TEXT NOT NULL, metal TEXT NOT NULL, weight INTEGER NOT NULL CHECK(weight>0), purity INTEGER NOT NULL CHECK(purity>0 AND purity<=100000), fine INTEGER NOT NULL CHECK(fine>0), rate INTEGER NOT NULL CHECK(rate>0), value INTEGER NOT NULL CHECK(value>=0));
+CREATE TABLE stock_lots (id TEXT PRIMARY KEY, item_type_id TEXT NOT NULL REFERENCES item_types(id), source_line TEXT REFERENCES bill_lines(id), original_weight INTEGER NOT NULL CHECK(original_weight>0), remaining_weight INTEGER NOT NULL CHECK(remaining_weight>=0 AND remaining_weight<=original_weight), purity INTEGER NOT NULL CHECK(purity>0 AND purity<=100000), created_at TEXT NOT NULL);
+CREATE TABLE stock_allocations (bill_line_id TEXT NOT NULL REFERENCES bill_lines(id), lot_id TEXT NOT NULL REFERENCES stock_lots(id), weight INTEGER NOT NULL CHECK(weight>0), PRIMARY KEY(bill_line_id,lot_id));
+CREATE TABLE payments (id TEXT PRIMARY KEY, bill_id TEXT NOT NULL REFERENCES bills(id), amount INTEGER NOT NULL CHECK(amount>0), date TEXT NOT NULL, mode TEXT NOT NULL, reference TEXT NOT NULL DEFAULT '', reversed INTEGER NOT NULL DEFAULT 0 CHECK(reversed IN (0,1)));
+CREATE TABLE audit (id TEXT PRIMARY KEY, action TEXT NOT NULL, entity_id TEXT NOT NULL, detail TEXT NOT NULL, created_at TEXT NOT NULL);
+CREATE TABLE backups (id TEXT PRIMARY KEY, created_at TEXT NOT NULL, path TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('local','export')), encrypted INTEGER NOT NULL CHECK(encrypted IN (0,1)));
+PRAGMA user_version = 1;

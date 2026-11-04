@@ -1,0 +1,15 @@
+ALTER TABLE shop ADD COLUMN address TEXT NOT NULL DEFAULT '';
+ALTER TABLE shop ADD COLUMN phone TEXT NOT NULL DEFAULT '';
+ALTER TABLE shop ADD COLUMN gstin TEXT NOT NULL DEFAULT '';
+ALTER TABLE shop ADD COLUMN state_code TEXT NOT NULL DEFAULT '';
+ALTER TABLE parties ADD COLUMN address TEXT NOT NULL DEFAULT '';
+ALTER TABLE parties ADD COLUMN gstin TEXT NOT NULL DEFAULT '';
+ALTER TABLE parties ADD COLUMN state_code TEXT NOT NULL DEFAULT '';
+ALTER TABLE parties ADD COLUMN opening TEXT NOT NULL DEFAULT '{}';
+ALTER TABLE bills ADD COLUMN document_type TEXT NOT NULL DEFAULT 'legacy' CHECK(document_type IN ('legacy','temp','gst'));
+ALTER TABLE bills ADD COLUMN tax_total INTEGER NOT NULL DEFAULT 0 CHECK(tax_total>=0);
+ALTER TABLE bills ADD COLUMN details TEXT NOT NULL DEFAULT '{}';
+CREATE TABLE jama_lines (id TEXT PRIMARY KEY, bill_id TEXT NOT NULL REFERENCES bills(id), item_type_id TEXT NOT NULL REFERENCES item_types(id), weight INTEGER NOT NULL CHECK(weight>0), purity INTEGER NOT NULL CHECK(purity>0 AND purity<=100000), fine INTEGER NOT NULL CHECK(fine>0));
+ALTER TABLE stock_lots ADD COLUMN source_jama TEXT REFERENCES jama_lines(id);
+CREATE TABLE jama_allocations (jama_id TEXT NOT NULL REFERENCES jama_lines(id), lot_id TEXT NOT NULL REFERENCES stock_lots(id), weight INTEGER NOT NULL CHECK(weight>0), PRIMARY KEY(jama_id,lot_id));
+PRAGMA user_version=2;
