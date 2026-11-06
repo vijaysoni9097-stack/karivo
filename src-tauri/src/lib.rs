@@ -2,6 +2,7 @@ pub mod backups;
 pub mod billing;
 pub mod calculations;
 pub mod database;
+pub mod licensing;
 pub mod models;
 
 #[cfg(feature = "desktop")]

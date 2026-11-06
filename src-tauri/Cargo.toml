@@ -1,6 +1,6 @@
 [package]
 name = "karivo"
-version = "0.2.0"
+version = "0.3.0"
 description = "Local gold and silver trading workspace"
 edition = "2021"
 rust-version = "1.82"
@@ -32,6 +32,10 @@ rand = "0.8"
 uuid = { version = "1", features = ["v4"] }
 chrono = { version = "0.4", features = ["serde"] }
 tempfile = "3"
+base64 = "0.22"
+rsa = { version = "0.9.10", features = ["sha2", "pem"] }
+sha2 = "0.10"
+machine-uid = "0.6"
 tauri = { version = "2", features = [], optional = true }
 tauri-plugin-dialog = { version = "2", optional = true }
 tauri-plugin-single-instance = { version = "2", optional = true }

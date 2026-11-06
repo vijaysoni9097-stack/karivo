@@ -2,7 +2,7 @@
 
 An offline desktop application for buying and selling gold and silver, with a website-style interface. Built with **Tauri 2, React, TypeScript, Rust, and SQLite**.
 
-**Status: v0.2.0 development build.** Local trading, customer contact details, posted temporary receipts, and genuine GST bills are implemented. Google Drive uploads, Windows verification, and production release preparation remain outstanding.
+**Status: v0.3.0 development build.** Local trading, customer details, temporary receipts, genuine GST bills, and offline one-year USB license activation are implemented. Google Drive uploads, Windows verification, and production release preparation remain outstanding.
 
 ## Confirmed scope
 
@@ -25,7 +25,9 @@ npm ci
 npm run desktop
 ```
 
-The first desktop launch creates an empty local workspace. Set up your shop and owner account, add customers/suppliers, set today's metal rates, then post a purchase or record opening stock before selling.
+The first desktop launch requires offline license activation. Export the computer's activation request to a pendrive, create its matching one-year license with the owner's Python tool, then import the license from USB. See [offline licensing](docs/LICENSING.md) for the complete owner/customer workflow. Existing installations also require activation when upgrading to this version.
+
+After activation, set up your shop and owner account or sign in to your existing shop, add customers/suppliers, set today's metal rates, then post a purchase or record opening stock before selling.
 
 To explore the interface in a browser:
 
@@ -39,11 +41,13 @@ Stop the standalone browser server before running `npm run desktop`; the desktop
 
 ## Implemented
 
+- Fully offline, installation-bound one-year licenses, activation requests, USB import, renewal, duplicate-import rejection, and read-only access after expiry.
 - First-run setup, local owner login with Argon2 password hashing, and sign-out.
 - Dashboard, daily rate revisions, configurable/archivable item types, and editable customer/supplier name, phone, address, GST details, and opening balances.
 - Multi-line sales/purchases with exact fine-weight pricing and historical rate snapshots.
 - Atomic bill posting, matching-purity FIFO stock allocation, and opening stock.
 - Separate receivable/payable balances, immediate and subsequent partial payments, and party bill ledgers.
+- Date selection on Overview and a combined party ledger with Naam/Jama movements, separate gold/silver/cash columns, carried balances, party/area search, and balance/detail printing. See [reports](docs/REPORTS.md).
 - Separate temporary and genuine GST bill types and financial-year numbering series.
 - Posted temporary receipts with Badla, old cash/fine balances, Jama metal, final BAKI, and an 80 mm print layout based on the supplied reference.
 - Genuine GST bills with customer/supplier snapshots, HSN, place of supply, taxable values, CGST/SGST or IGST, and A4 printing.
@@ -68,6 +72,7 @@ Google Drive is explicitly marked **not implemented yet**. No cloud upload occur
 npm test
 npm run build
 npm run test:native
+python3 -m unittest discover -s tools -p 'test_*.py' -v
 cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 ```
 
@@ -107,3 +112,5 @@ Current defaults are INR, Asia/Kolkata business dates, 3 decimal places for ente
 See [the product plan](docs/PROJECT_PLAN.md) for the agreed scope and intended final recovery design. The implementation status above describes what this build actually supports.
 
 See [customer and billing workflows](docs/BILLING.md) for temporary receipt calculations, signed opening balances, genuine GST bills, and migration behavior. Complete **Shop & GST settings** before issuing GST sales.
+
+See [offline licensing](docs/LICENSING.md) for USB activation, Python license issuance, renewal, installation identity, backup behavior, and the limits of entirely offline enforcement.

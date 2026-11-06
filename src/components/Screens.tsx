@@ -19,7 +19,7 @@ import {
   Users,
   Wallet,
 } from 'lucide-react';
-import type { BillKind, Metal, Snapshot } from '../types';
+import type { Metal, Snapshot } from '../types';
 import {
   businessDate,
   displayDate,
@@ -27,20 +27,29 @@ import {
   grams,
   money,
   parseUnits,
-  totalMoney,
 } from '../lib/calculations';
 import { BillTable, Empty, MetalMark } from './ui';
+import { DateRangeFilter } from './DateRangeFilter';
+import {
+  datePreset,
+  dateRangeError,
+  overviewReport,
+  tradingBuckets,
+  type DateRange,
+} from '../lib/reports';
 
 export type Route =
   | 'overview'
   | 'transactions'
+  | 'ledger'
   | 'parties'
   | 'stock'
   | 'payments'
   | 'rates'
   | 'types'
   | 'backups'
-  | 'settings';
+  | 'settings'
+  | 'license';
 export type Modal =
   | 'sale'
   | 'purchase'
@@ -60,13 +69,18 @@ export interface ScreenProps {
   data: Snapshot;
   open: (modal: Modal) => void;
   navigate: (route: Route) => void;
+  viewLedger?: (partyId: string) => void;
 }
 
-export function RateCards({ data, open }: Pick<ScreenProps, 'data' | 'open'>) {
+export function RateCards({
+  data,
+  open,
+  date = businessDate(),
+}: Pick<ScreenProps, 'data' | 'open'> & { date?: string }) {
   return (
     <div className="rate-grid">
       {(['gold', 'silver'] as Metal[]).map((metal) => {
-        const rate = data.rates.find((r) => r.metal === metal && r.date === businessDate());
+        const rate = data.rates.find((r) => r.metal === metal && r.date === date);
         return (
           <div className={`rate-card ${metal}`} key={metal}>
             <MetalMark metal={metal} />
@@ -79,12 +93,14 @@ export function RateCards({ data, open }: Pick<ScreenProps, 'data' | 'open'>) {
                 <>
                   <strong>{money(rate.amount, data.shop.currency)}</strong>
                   <span>
-                    <Check size={12} /> Today's rate
+                    <Check size={12} />{' '}
+                    {date === businessDate() ? "Today's rate" : displayDate(date)}
                   </span>
                 </>
               ) : (
                 <button className="text-button" onClick={() => open('rate')}>
-                  Set today's rate <ArrowRight size={14} />
+                  {date === businessDate() ? "Set today's rate" : 'Rate not recorded'}{' '}
+                  <ArrowRight size={14} />
                 </button>
               )}
             </div>
@@ -96,40 +112,40 @@ export function RateCards({ data, open }: Pick<ScreenProps, 'data' | 'open'>) {
 }
 
 export function Overview({ data, open, navigate }: ScreenProps) {
-  const today = businessDate();
-  const todays = data.bills.filter((b) => b.date === today && b.status === 'posted');
-  const daily = (kind: BillKind) =>
-    totalMoney(todays.filter((b) => b.kind === kind).map((b) => b.total));
-  const balance = (field: 'receivable' | 'payable') =>
-    totalMoney(data.parties.map((p) => p[field]));
+  const [range, setRange] = useState<DateRange>(() => datePreset('today'));
+  const error = dateRangeError(range);
+  const report = error ? null : overviewReport(data, range);
+  const posted = report?.posted ?? [];
+  const rateDate = range.to || businessDate();
+  const asOf = range.to ? displayDate(range.to) : 'all posted dates';
   const stats = [
     {
-      label: "Today's sales",
-      value: daily('sale'),
+      label: 'Sales in period',
+      value: report?.sales ?? '0',
       icon: ArrowUpRight,
       className: 'green',
-      detail: `${todays.filter((b) => b.kind === 'sale').length} sales posted today`,
+      detail: `${posted.filter((b) => b.kind === 'sale').length} posted sales in selected period`,
     },
     {
-      label: "Today's purchases",
-      value: daily('purchase'),
+      label: 'Purchases in period',
+      value: report?.purchases ?? '0',
       icon: ArrowDownLeft,
       className: 'gold',
-      detail: `${todays.filter((b) => b.kind === 'purchase').length} purchases posted today`,
+      detail: `${posted.filter((b) => b.kind === 'purchase').length} posted purchases in selected period`,
     },
     {
       label: 'To receive',
-      value: balance('receivable'),
+      value: report?.receivable ?? '0',
       icon: Wallet,
       className: 'blue',
-      detail: 'Outstanding customer balances',
+      detail: `Outstanding as of ${asOf}`,
     },
     {
       label: 'To pay',
-      value: balance('payable'),
+      value: report?.payable ?? '0',
       icon: Users,
       className: 'purple',
-      detail: 'Outstanding supplier balances',
+      detail: `Outstanding as of ${asOf}`,
     },
   ];
   return (
@@ -153,150 +169,142 @@ export function Overview({ data, open, navigate }: ScreenProps) {
           </button>
         </div>
       </div>
-      <div className="section-label">
-        <div>
-          <span className="live-dot" />
-          <h2>Today's metal rates</h2>
-          <span className="subtle">{displayDate(today)}</span>
-        </div>
-        <button className="text-button" onClick={() => open('rate')}>
-          <SlidersHorizontal size={14} />
-          Manage rates
-        </button>
-      </div>
-      <RateCards data={data} open={open} />
-      <div className="stats-grid">
-        {stats.map((stat) => (
-          <article className="stat-card" key={stat.label}>
-            <div className="stat-top">
-              <span>{stat.label}</span>
-              <div className={`stat-icon ${stat.className}`}>
-                <stat.icon size={18} />
+      <DateRangeFilter id="overview" value={range} onChange={setRange} />
+      {!error && (
+        <>
+          <div className="section-label">
+            <div>
+              <span className="live-dot" />
+              <h2>{rateDate === businessDate() ? "Today's metal rates" : 'Metal rates'}</h2>
+              <span className="subtle">{displayDate(rateDate)}</span>
+            </div>
+            <button className="text-button" onClick={() => open('rate')}>
+              <SlidersHorizontal size={14} />
+              Manage rates
+            </button>
+          </div>
+          <RateCards data={data} open={open} date={rateDate} />
+          <div className="stats-grid">
+            {stats.map((stat) => (
+              <article className="stat-card" key={stat.label}>
+                <div className="stat-top">
+                  <span>{stat.label}</span>
+                  <div className={`stat-icon ${stat.className}`}>
+                    <stat.icon size={18} />
+                  </div>
+                </div>
+                <strong>{money(stat.value, data.shop.currency)}</strong>
+                <p>{stat.detail}</p>
+              </article>
+            ))}
+          </div>
+          <div className="dashboard-grid">
+            <section className="panel activity-panel">
+              <header className="panel-heading">
+                <div>
+                  <h2>Recent transactions</h2>
+                  <p>Latest sales and purchases in the selected period</p>
+                </div>
+                <button className="text-button" onClick={() => navigate('transactions')}>
+                  View all <ArrowRight size={15} />
+                </button>
+              </header>
+              <BillTable
+                bills={(report?.bills ?? []).slice(0, 5)}
+                data={data}
+                onView={(id) => open({ billId: id })}
+                compact
+              />
+              <footer className="panel-footer">
+                <span>
+                  <ShieldCheck size={14} />
+                  Saved locally on this computer
+                </span>
+                <span>{report?.bills.length ?? 0} transactions in period</span>
+              </footer>
+            </section>
+            <section className="panel stock-panel">
+              <header className="panel-heading">
+                <div>
+                  <h2>Metal in hand</h2>
+                  <p>Current stock · all posted dates</p>
+                </div>
+                <Layers3 size={18} className="subtle" />
+              </header>
+              <div className="stock-summary">
+                {(['gold', 'silver'] as Metal[]).map((metal) => {
+                  const rows = data.stock.filter((s) => s.metal === metal);
+                  const fine = formatUnits(
+                    rows.reduce((sum, s) => sum + parseUnits(s.fineWeight, 8), 0n),
+                    8,
+                  );
+                  const gross = formatUnits(
+                    rows.reduce((sum, s) => sum + parseUnits(s.weight, 3), 0n),
+                    3,
+                  );
+                  return (
+                    <div className="stock-metal" key={metal}>
+                      <div>
+                        <MetalMark metal={metal} />
+                        <span>
+                          {metal === 'gold' ? 'Gold' : 'Silver'}
+                          <small>
+                            {new Set(rows.map((r) => r.itemTypeId)).size} item types in stock
+                          </small>
+                        </span>
+                      </div>
+                      <strong>
+                        {grams(fine)} <small>g fine</small>
+                      </strong>
+                      <div className="stock-track">
+                        <span className={metal} />
+                      </div>
+                      <p>{grams(gross)} g entered weight</p>
+                    </div>
+                  );
+                })}
+              </div>
+              <button className="stock-link" onClick={() => navigate('stock')}>
+                Explore inventory <ArrowRight size={16} />
+              </button>
+            </section>
+          </div>
+          <div className="bottom-grid">
+            <TradingOverview data={data} range={range} />
+            <div className="workspace-note">
+              <div className="note-icon">
+                <ShieldCheck size={25} strokeWidth={1.5} />
+              </div>
+              <span className="eyebrow">YOUR WORKSPACE, YOUR RECORDS</span>
+              <h2>Local by design.</h2>
+              <p>
+                Your records stay on this computer. Keep a separate backup to protect them if the
+                computer is lost or damaged.
+              </p>
+              <button className="text-button" onClick={() => navigate('backups')}>
+                Manage backups <ArrowRight size={15} />
+              </button>
+              <div className="note-foot">
+                <span className="live-dot" />
+                Offline trading available
               </div>
             </div>
-            <strong>{money(stat.value, data.shop.currency)}</strong>
-            <p>{stat.detail}</p>
-          </article>
-        ))}
-      </div>
-      <div className="dashboard-grid">
-        <section className="panel activity-panel">
-          <header className="panel-heading">
-            <div>
-              <h2>Recent transactions</h2>
-              <p>Your latest sales and purchases</p>
-            </div>
-            <button className="text-button" onClick={() => navigate('transactions')}>
-              View all <ArrowRight size={15} />
-            </button>
-          </header>
-          <BillTable
-            bills={data.bills.slice(0, 5)}
-            data={data}
-            onView={(id) => open({ billId: id })}
-            compact
-          />
-          <footer className="panel-footer">
-            <span>
-              <ShieldCheck size={14} />
-              Saved locally on this computer
-            </span>
-            <span>{data.bills.length} transactions</span>
-          </footer>
-        </section>
-        <section className="panel stock-panel">
-          <header className="panel-heading">
-            <div>
-              <h2>Metal in hand</h2>
-              <p>Available fine-metal stock</p>
-            </div>
-            <Layers3 size={18} className="subtle" />
-          </header>
-          <div className="stock-summary">
-            {(['gold', 'silver'] as Metal[]).map((metal) => {
-              const rows = data.stock.filter((s) => s.metal === metal);
-              const fine = formatUnits(
-                rows.reduce((sum, s) => sum + parseUnits(s.fineWeight, 8), 0n),
-                8,
-              );
-              const gross = formatUnits(
-                rows.reduce((sum, s) => sum + parseUnits(s.weight, 3), 0n),
-                3,
-              );
-              return (
-                <div className="stock-metal" key={metal}>
-                  <div>
-                    <MetalMark metal={metal} />
-                    <span>
-                      {metal === 'gold' ? 'Gold' : 'Silver'}
-                      <small>
-                        {new Set(rows.map((r) => r.itemTypeId)).size} item types in stock
-                      </small>
-                    </span>
-                  </div>
-                  <strong>
-                    {grams(fine)} <small>g fine</small>
-                  </strong>
-                  <div className="stock-track">
-                    <span className={metal} />
-                  </div>
-                  <p>{grams(gross)} g entered weight</p>
-                </div>
-              );
-            })}
           </div>
-          <button className="stock-link" onClick={() => navigate('stock')}>
-            Explore inventory <ArrowRight size={16} />
-          </button>
-        </section>
-      </div>
-      <div className="bottom-grid">
-        <TradingOverview data={data} />
-        <div className="workspace-note">
-          <div className="note-icon">
-            <ShieldCheck size={25} strokeWidth={1.5} />
-          </div>
-          <span className="eyebrow">YOUR WORKSPACE, YOUR RECORDS</span>
-          <h2>Local by design.</h2>
-          <p>
-            Your records stay on this computer. Keep a separate backup to protect them if the
-            computer is lost or damaged.
-          </p>
-          <button className="text-button" onClick={() => navigate('backups')}>
-            Manage backups <ArrowRight size={15} />
-          </button>
-          <div className="note-foot">
-            <span className="live-dot" />
-            Offline trading available
-          </div>
-        </div>
-      </div>
+        </>
+      )}
     </>
   );
 }
 
-function TradingOverview({ data }: { data: Snapshot }) {
-  const days = Array.from({ length: 7 }, (_, i) => {
-    const current = new Date(`${businessDate()}T12:00:00+05:30`);
-    current.setUTCDate(current.getUTCDate() - 6 + i);
-    const date = businessDate(current);
-    const sum = (kind: BillKind) =>
-      Number(
-        totalMoney(
-          data.bills
-            .filter((b) => b.date === date && b.kind === kind && b.status === 'posted')
-            .map((b) => b.total),
-        ),
-      );
-    return { date, sale: sum('sale'), purchase: sum('purchase') };
-  });
-  const max = Math.max(1, ...days.flatMap((day) => [day.sale, day.purchase]));
+function TradingOverview({ data, range }: { data: Snapshot; range: DateRange }) {
+  const days = tradingBuckets(data.bills, range);
+  const max = Math.max(1, ...days.flatMap((day) => [Number(day.sale), Number(day.purchase)]));
   return (
     <section className="panel trading-panel">
       <header className="panel-heading">
         <div>
           <h2>Trading overview</h2>
-          <p>Posted value over the last 7 days</p>
+          <p>Posted value in the selected period</p>
         </div>
         <div className="chart-legend">
           <span>
@@ -312,26 +320,29 @@ function TradingOverview({ data }: { data: Snapshot }) {
       <div
         className="bar-chart"
         role="img"
-        aria-label="Sales and purchase values over the last seven days"
+        aria-label="Sales and purchase values in the selected period"
       >
         {days.map((day) => (
-          <div className="bar-day" key={day.date}>
+          <div className="bar-day" key={day.from}>
             <div className="bar-pair">
               <div
                 className="bar sale-bar"
-                style={{ height: `${(day.sale / max) * 100}%` }}
-                title={`${displayDate(day.date)} sales: ${money(String(day.sale))}`}
+                style={{ height: `${(Number(day.sale) / max) * 100}%` }}
+                title={`${displayDate(day.from)} – ${displayDate(day.to)} sales: ${money(day.sale, data.shop.currency)}`}
               />
               <div
                 className="bar purchase-bar"
-                style={{ height: `${(day.purchase / max) * 100}%` }}
-                title={`${displayDate(day.date)} purchases: ${money(String(day.purchase))}`}
+                style={{ height: `${(Number(day.purchase) / max) * 100}%` }}
+                title={`${displayDate(day.from)} – ${displayDate(day.to)} purchases: ${money(day.purchase, data.shop.currency)}`}
               />
             </div>
             <span>
-              {new Intl.DateTimeFormat('en-IN', { weekday: 'short' }).format(
-                new Date(`${day.date}T12:00:00+05:30`),
-              )}
+              {day.from.slice(8)}{' '}
+              {new Intl.DateTimeFormat('en-IN', {
+                month: 'short',
+                timeZone: 'Asia/Kolkata',
+              }).format(new Date(`${day.from}T12:00:00+05:30`))}
+              {day.to !== day.from ? `–${day.to.slice(8)}` : ''}
             </span>
           </div>
         ))}
@@ -434,7 +445,7 @@ export function PageHeading({
   );
 }
 
-export function Parties({ data, open }: ScreenProps) {
+export function Parties({ data, open, viewLedger }: ScreenProps) {
   const [selected, setSelected] = useState('');
   const [query, setQuery] = useState('');
   const party = data.parties.find((p) => p.id === selected);
@@ -500,7 +511,10 @@ export function Parties({ data, open }: ScreenProps) {
                           Edit details
                         </button>
                         <span> · </span>
-                        <button className="text-button" onClick={() => setSelected(p.id)}>
+                        <button
+                          className="text-button"
+                          onClick={() => (viewLedger ? viewLedger(p.id) : setSelected(p.id))}
+                        >
                           View ledger <ArrowRight size={14} />
                         </button>
                       </td>

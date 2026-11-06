@@ -116,6 +116,7 @@ impl Database {
         Ok(Boot {
             initialized: shop_name.is_some(),
             shop_name,
+            license: None,
         })
     }
 

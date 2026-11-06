@@ -6,6 +6,10 @@ The first implementation includes Tauri/React, a native SQLite service, local ow
 
 The user subsequently confirmed customer name/phone/address, separate genuine GST bills and temporary receipts, and that temporary bills **also post to accounts**. The temporary format includes Badla as a percentage added to fine weight, old cash/metal balances, and Jama metal settlement. Version 0.2 implements those workflows, opening cash/fine balances, GST profiles, tax splits, and separate print layouts. [Billing details](BILLING.md) describe the current behavior and limits; they supersede the earlier statements below that metal settlement, opening balances, and taxes were unspecified.
 
+Version 0.3 adds the user's requested **completely offline licensing**: export a target-computer activation request, issue a signed one-year file with the owner's Python tool, and import it from a pendrive. Licenses are bound to the installation, have fixed signed dates, and are consumed once in a separate activation store outside business backups. Expiry blocks business changes while preserving read-only viewing/printing/export. No activation server or Cloudflare service is used. [Licensing details](LICENSING.md) describe the workflow and offline enforcement limits.
+
+The combined ledger follows the supplied video's party-summary layout, with date selection, Naam/debit and Jama/credit period movements, closing fine-metal/cash balances, zero-balance filtering, detail drill-down, and balance/detail printing. Overview also supports a selected date range. [Report details](REPORTS.md) explain date cutoffs and balance signs.
+
 ## 1. Confirmed requirements
 
 Karivo is an installed desktop application for Windows and macOS. It should feel like a modern website and remain usable without an internet connection.
@@ -24,14 +28,14 @@ The user confirmed:
 
 ## 2. Proposed technology
 
-| Layer | Proposal | Purpose |
-| --- | --- | --- |
-| Desktop application | Tauri 2 | Package a web interface as a Windows/macOS desktop app |
-| Interface | React + TypeScript | Forms, tables, navigation, and live calculation previews |
-| Local services | Rust through Tauri commands | Validate and save transactions, calculate authoritative totals, print/export, and manage backups |
-| Working database | SQLite in the operating system's application-data directory | Store records locally without a separate database server |
-| Cloud backup | Google Drive API after the owner connects an account | Store encrypted backup files with upload/retry status |
-| Manual backup | Native file picker | Export a portable backup to a USB drive or other chosen folder |
+| Layer               | Proposal                                                    | Purpose                                                                                          |
+| ------------------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| Desktop application | Tauri 2                                                     | Package a web interface as a Windows/macOS desktop app                                           |
+| Interface           | React + TypeScript                                          | Forms, tables, navigation, and live calculation previews                                         |
+| Local services      | Rust through Tauri commands                                 | Validate and save transactions, calculate authoritative totals, print/export, and manage backups |
+| Working database    | SQLite in the operating system's application-data directory | Store records locally without a separate database server                                         |
+| Cloud backup        | Google Drive API after the owner connects an account        | Store encrypted backup files with upload/retry status                                            |
+| Manual backup       | Native file picker                                          | Export a portable backup to a USB drive or other chosen folder                                   |
 
 Bundle interface assets locally. Core login, rates, entries, balances, stock, and printing must work offline. Internet is needed to connect Google Drive and upload/download cloud backups.
 
@@ -62,10 +66,10 @@ bill_total = sum(rounded line values)
 ```
 
 | Entered weight | Tunch | Fine weight | Example rate | Metal value |
-| --- | --- | --- | --- | --- |
-| 10 g | 50% | 5 g | ₹6,000/g | ₹30,000.00 |
-| 10 g | 91.6% | 9.16 g | ₹6,000/g | ₹54,960.00 |
-| 20 g | 80% | 16 g | ₹100/g | ₹1,600.00 |
+| -------------- | ----- | ----------- | ------------ | ----------- |
+| 10 g           | 50%   | 5 g         | ₹6,000/g     | ₹30,000.00  |
+| 10 g           | 91.6% | 9.16 g      | ₹6,000/g     | ₹54,960.00  |
+| 20 g           | 80%   | 16 g        | ₹100/g       | ₹1,600.00   |
 
 These rates are illustrative, not market prices. The listed total is the metal value before any separately agreed taxes, fees, discounts, or adjustments.
 
@@ -102,17 +106,17 @@ Temporary bills now also track fine-gram receivables/payables and Jama physical-
 
 Proposed record groups:
 
-| Records | Main information |
-| --- | --- |
-| Shop settings and users | Shop identity, timezone, currency, password hashes, permissions |
-| Metals and item types | Gold/silver and each metal's configurable forms |
-| Daily rates and rate revisions | Metal, business date, price, author, and change history |
-| Parties and opening balances | Customer/supplier information and initial money balances |
-| Bills and bill lines | Sale/purchase, original calculation inputs, applied rates, posted values, and status |
-| Payments and allocations | Receipts/disbursements and the balances they settle |
-| Stock lots, allocations, and movements | Opening/purchase lots, sale allocation, adjustments, and reversals |
-| Ledger and audit entries | Monetary movements and traceable business changes |
-| Backup jobs | Snapshot identity, creation time, upload state, verification result, and errors |
+| Records                                | Main information                                                                     |
+| -------------------------------------- | ------------------------------------------------------------------------------------ |
+| Shop settings and users                | Shop identity, timezone, currency, password hashes, permissions                      |
+| Metals and item types                  | Gold/silver and each metal's configurable forms                                      |
+| Daily rates and rate revisions         | Metal, business date, price, author, and change history                              |
+| Parties and opening balances           | Customer/supplier information and initial money balances                             |
+| Bills and bill lines                   | Sale/purchase, original calculation inputs, applied rates, posted values, and status |
+| Payments and allocations               | Receipts/disbursements and the balances they settle                                  |
+| Stock lots, allocations, and movements | Opening/purchase lots, sale allocation, adjustments, and reversals                   |
+| Ledger and audit entries               | Monetary movements and traceable business changes                                    |
+| Backup jobs                            | Snapshot identity, creation time, upload state, verification result, and errors      |
 
 Use foreign keys, database migrations, unique bill numbers, a single active application instance, and atomic writes. Proposed SQLite configuration is WAL with `synchronous=FULL`; verify durability settings and recovery on both target platforms. SQLite documents [atomic transactions](https://www.sqlite.org/atomiccommit.html) and [WAL durability behavior](https://www.sqlite.org/wal.html).
 

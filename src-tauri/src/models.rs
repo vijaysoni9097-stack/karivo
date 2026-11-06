@@ -35,6 +35,7 @@ impl BillKind {
 pub struct Boot {
     pub initialized: bool,
     pub shop_name: Option<String>,
+    pub license: Option<crate::licensing::LicenseStatus>,
 }
 #[derive(Serialize, Deserialize, Clone, Default)]
 #[serde(rename_all = "camelCase", default)]

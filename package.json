@@ -1,7 +1,7 @@
 {
   "name": "karivo",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.3.0",
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1",
@@ -11,7 +11,8 @@
     "tauri": "tauri",
     "desktop": "tauri dev",
     "desktop:build": "tauri build",
-    "test:native": "cargo test --manifest-path src-tauri/Cargo.toml --no-default-features"
+    "test:native": "cargo test --manifest-path src-tauri/Cargo.toml --no-default-features",
+    "test:issuer": "python3 -m unittest discover -s tools -p 'test_*.py' -v"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.0.0",

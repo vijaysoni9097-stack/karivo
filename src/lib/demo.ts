@@ -379,7 +379,25 @@ export function createDemoApi(): Api {
     return bill.id;
   }
   const api: Api = {
-    boot: async () => ({ initialized: true, shopName: data.shop.name }),
+    boot: async () => ({ initialized: true, shopName: data.shop.name, license: null }),
+    licenseStatus: async () => ({
+      state: 'preview',
+      installationId: 'Browser preview has no real activation ID',
+      customerName: 'Sample workspace',
+      licenseId: null,
+      validFromUtc: null,
+      expiresAtUtc: null,
+      daysRemaining: 0,
+      canRead: true,
+      canWrite: true,
+      message: 'Licensing is available in the installed desktop app.',
+    }),
+    importLicense: async () => {
+      throw new Error('Use the installed desktop app to activate from a pendrive.');
+    },
+    exportActivationRequest: async () => {
+      throw new Error('Use the installed desktop app to export its computer ID.');
+    },
     setup: async () => session,
     login: async () => session,
     logout: async () => {},

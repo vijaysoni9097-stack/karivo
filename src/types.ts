@@ -13,6 +13,27 @@ export interface Shop {
 export interface Boot {
   initialized: boolean;
   shopName: string | null;
+  license: LicenseStatus | null;
+}
+export interface LicenseStatus {
+  state:
+    | 'unactivated'
+    | 'active'
+    | 'expired'
+    | 'invalid'
+    | 'different_computer'
+    | 'not_yet_valid'
+    | 'clock_error'
+    | 'preview';
+  installationId: string;
+  customerName: string | null;
+  licenseId: string | null;
+  validFromUtc: string | null;
+  expiresAtUtc: string | null;
+  daysRemaining: number;
+  canRead: boolean;
+  canWrite: boolean;
+  message: string;
 }
 export interface Session {
   token: string;
@@ -205,6 +226,9 @@ export interface PaymentInput {
 }
 export interface Api {
   boot(): Promise<Boot>;
+  licenseStatus(): Promise<LicenseStatus>;
+  importLicense(): Promise<LicenseStatus | null>;
+  exportActivationRequest(): Promise<boolean>;
   setup(name: string, owner: string, password: string): Promise<Session>;
   login(owner: string, password: string): Promise<Session>;
   logout(token: string): Promise<void>;

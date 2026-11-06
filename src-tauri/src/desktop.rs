@@ -1,35 +1,48 @@
-use crate::{database::Database, models::*};
+use crate::{
+    database::Database,
+    licensing::{Access, LicenseManager, LicenseStatus, MAX_LICENSE_BYTES},
+    models::*,
+};
 use std::{sync::Mutex, thread, time::Duration};
 use tauri::{Emitter, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 
-type Db<'a> = State<'a, Mutex<Database>>;
+struct DesktopState {
+    db: Database,
+    licensing: LicenseManager,
+}
+type Db<'a> = State<'a, Mutex<DesktopState>>;
 macro_rules! db_call {
-    ($state:expr, $method:ident $(, $arg:expr)*) => {
-        $state.lock().map_err(|_| "The database is busy. Restart Karivo.".to_string())?
-            .$method($($arg),*).map_err(|e| e.to_string())
-    };
+    ($state:expr, $access:expr, $method:ident $(, $arg:expr)*) => {{
+        #[allow(unused_mut)]
+        let mut guard=$state.lock().map_err(|_| "The workspace is busy. Restart Karivo.".to_string())?;
+        guard.licensing.require($access).map_err(|e|e.to_string())?;
+        guard.db.$method($($arg),*).map_err(|e|e.to_string())
+    }};
 }
 
 #[tauri::command(async)]
 fn boot(db: Db<'_>) -> Result<Boot, String> {
-    db_call!(db, boot)
+    let guard = db.lock().map_err(|e| e.to_string())?;
+    let mut boot = guard.db.boot().map_err(|e| e.to_string())?;
+    boot.license = Some(guard.licensing.status().map_err(|e| e.to_string())?);
+    Ok(boot)
 }
 #[tauri::command(async)]
 fn setup(db: Db<'_>, name: String, owner: String, password: String) -> Result<Session, String> {
-    db_call!(db, setup, &name, &owner, &password)
+    db_call!(db, Access::Write, setup, &name, &owner, &password)
 }
 #[tauri::command(async)]
 fn login(db: Db<'_>, owner: String, password: String) -> Result<Session, String> {
-    db_call!(db, login, &owner, &password)
+    db_call!(db, Access::Read, login, &owner, &password)
 }
 #[tauri::command(async)]
 fn logout(db: Db<'_>, token: String) -> Result<(), String> {
-    db_call!(db, logout, &token)
+    db_call!(db, Access::Read, logout, &token)
 }
 #[tauri::command(async)]
 fn snapshot(db: Db<'_>, token: String) -> Result<Snapshot, String> {
-    db_call!(db, snapshot, &token)
+    db_call!(db, Access::Read, snapshot, &token)
 }
 #[tauri::command(async)]
 fn save_rate(
@@ -39,39 +52,39 @@ fn save_rate(
     date: String,
     amount: String,
 ) -> Result<(), String> {
-    db_call!(db, save_rate, &token, metal, &date, &amount)
+    db_call!(db, Access::Write, save_rate, &token, metal, &date, &amount)
 }
 #[tauri::command(async)]
 fn add_type(db: Db<'_>, token: String, metal: Metal, name: String) -> Result<(), String> {
-    db_call!(db, add_type, &token, metal, &name)
+    db_call!(db, Access::Write, add_type, &token, metal, &name)
 }
 #[tauri::command(async)]
 fn archive_type(db: Db<'_>, token: String, id: String) -> Result<(), String> {
-    db_call!(db, archive_type, &token, &id)
+    db_call!(db, Access::Write, archive_type, &token, &id)
 }
 #[tauri::command(async)]
 fn add_party(db: Db<'_>, token: String, name: String, phone: String) -> Result<(), String> {
-    db_call!(db, add_party, &token, &name, &phone)
+    db_call!(db, Access::Write, add_party, &token, &name, &phone)
 }
 #[tauri::command(async)]
 fn save_party(db: Db<'_>, token: String, input: PartyInput) -> Result<(), String> {
-    db_call!(db, save_party, &token, input)
+    db_call!(db, Access::Write, save_party, &token, input)
 }
 #[tauri::command(async)]
 fn save_shop(db: Db<'_>, token: String, input: Shop) -> Result<(), String> {
-    db_call!(db, save_shop, &token, input)
+    db_call!(db, Access::Write, save_shop, &token, input)
 }
 #[tauri::command(async)]
 fn post_bill(db: Db<'_>, token: String, input: BillInput) -> Result<String, String> {
-    db_call!(db, post_bill, &token, input)
+    db_call!(db, Access::Write, post_bill, &token, input)
 }
 #[tauri::command(async)]
 fn record_payment(db: Db<'_>, token: String, input: PaymentInput) -> Result<(), String> {
-    db_call!(db, record_payment, &token, input)
+    db_call!(db, Access::Write, record_payment, &token, input)
 }
 #[tauri::command(async)]
 fn void_bill(db: Db<'_>, token: String, id: String, reason: String) -> Result<(), String> {
-    db_call!(db, void_bill, &token, &id, &reason)
+    db_call!(db, Access::Write, void_bill, &token, &id, &reason)
 }
 #[tauri::command(async)]
 fn add_opening_stock(
@@ -80,11 +93,11 @@ fn add_opening_stock(
     input: LineInput,
     note: String,
 ) -> Result<(), String> {
-    db_call!(db, add_opening_stock, &token, input, &note)
+    db_call!(db, Access::Write, add_opening_stock, &token, input, &note)
 }
 #[tauri::command(async)]
 fn local_backup(db: Db<'_>, token: String) -> Result<(), String> {
-    db_call!(db, manual_local_backup, &token)
+    db_call!(db, Access::Read, manual_local_backup, &token)
 }
 
 #[tauri::command(async)]
@@ -94,7 +107,14 @@ fn restore_local_snapshot(
     id: String,
     confirmation: String,
 ) -> Result<(), String> {
-    db_call!(db, restore_local_snapshot, &token, &id, &confirmation)
+    db_call!(
+        db,
+        Access::Write,
+        restore_local_snapshot,
+        &token,
+        &id,
+        &confirmation
+    )
 }
 
 #[tauri::command(async)]
@@ -105,10 +125,12 @@ fn export_backup(
     password: String,
 ) -> Result<bool, String> {
     {
-        db.lock()
-            .map_err(|e| e.to_string())?
-            .authorize(&token)
+        let guard = db.lock().map_err(|e| e.to_string())?;
+        guard
+            .licensing
+            .require(Access::Read)
             .map_err(|e| e.to_string())?;
+        guard.db.authorize(&token).map_err(|e| e.to_string())?;
     }
     let selected = app
         .dialog()
@@ -123,7 +145,7 @@ fn export_backup(
         return Ok(false);
     };
     let path = file.into_path().map_err(|e| e.to_string())?;
-    db_call!(db, export_backup, &token, &path, &password)?;
+    db_call!(db, Access::Read, export_backup, &token, &path, &password)?;
     Ok(true)
 }
 
@@ -137,8 +159,13 @@ fn restore_backup(
 ) -> Result<bool, String> {
     {
         let guard = db.lock().map_err(|e| e.to_string())?;
-        if guard.boot().map_err(|e| e.to_string())?.initialized {
+        guard
+            .licensing
+            .require(Access::Write)
+            .map_err(|e| e.to_string())?;
+        if guard.db.boot().map_err(|e| e.to_string())?.initialized {
             guard
+                .db
                 .authorize(token.as_deref().unwrap_or(""))
                 .map_err(|e| e.to_string())?;
         }
@@ -154,6 +181,7 @@ fn restore_backup(
     let path = file.into_path().map_err(|e| e.to_string())?;
     db_call!(
         db,
+        Access::Write,
         restore_backup,
         token.as_deref(),
         &path,
@@ -165,8 +193,70 @@ fn restore_backup(
 
 #[tauri::command]
 fn print_bill(window: tauri::WebviewWindow, db: Db<'_>, token: String) -> Result<(), String> {
-    db_call!(db, authorize, &token)?;
+    db_call!(db, Access::Read, authorize, &token)?;
     window.print().map_err(|e| e.to_string())
+}
+
+#[tauri::command(async)]
+fn license_status(db: Db<'_>) -> Result<LicenseStatus, String> {
+    db.lock()
+        .map_err(|e| e.to_string())?
+        .licensing
+        .status()
+        .map_err(|e| e.to_string())
+}
+#[tauri::command(async)]
+fn import_license(app: tauri::AppHandle, db: Db<'_>) -> Result<Option<LicenseStatus>, String> {
+    let Some(selected) = app
+        .dialog()
+        .file()
+        .add_filter("Karivo signed license", &["json"])
+        .blocking_pick_file()
+    else {
+        return Ok(None);
+    };
+    let path = selected.into_path().map_err(|e| e.to_string())?;
+    if std::fs::metadata(&path).map_err(|e| e.to_string())?.len() > MAX_LICENSE_BYTES as u64 {
+        return Err("Choose a Karivo license file no larger than 16 KB.".into());
+    }
+    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+    let status = db
+        .lock()
+        .map_err(|e| e.to_string())?
+        .licensing
+        .import_license(&bytes)
+        .map_err(|e| e.to_string())?;
+    Ok(Some(status))
+}
+#[tauri::command(async)]
+fn export_activation_request(app: tauri::AppHandle, db: Db<'_>) -> Result<bool, String> {
+    let request = db
+        .lock()
+        .map_err(|e| e.to_string())?
+        .licensing
+        .activation_request()
+        .map_err(|e| e.to_string())?;
+    let Some(selected) = app
+        .dialog()
+        .file()
+        .add_filter("Karivo activation request", &["json"])
+        .set_file_name("Karivo-activation-request.json")
+        .blocking_save_file()
+    else {
+        return Ok(false);
+    };
+    let path = selected.into_path().map_err(|e| e.to_string())?;
+    let parent = path
+        .parent()
+        .ok_or_else(|| "Choose an existing folder or pendrive.".to_string())?;
+    use std::io::Write;
+    let mut file = tempfile::NamedTempFile::new_in(parent).map_err(|e| e.to_string())?;
+    file.write_all(request.as_bytes())
+        .map_err(|e| e.to_string())?;
+    file.as_file().sync_all().map_err(|e| e.to_string())?;
+    file.persist_noclobber(path)
+        .map_err(|_| "That filename already exists. Choose a new request filename.".to_string())?;
+    Ok(true)
 }
 
 pub fn run() {
@@ -186,14 +276,18 @@ pub fn run() {
             } else {
                 app.path().app_data_dir()?
             };
-            app.manage(Mutex::new(Database::open(&path)?));
+            let licensing = LicenseManager::for_this_computer(&path.join("licensing"))?;
+            app.manage(Mutex::new(DesktopState {
+                db: Database::open(&path)?,
+                licensing,
+            }));
             let handle = app.handle().clone();
             thread::spawn(move || loop {
-                let db = handle.state::<Mutex<Database>>();
+                let db = handle.state::<Mutex<DesktopState>>();
                 if let Ok(mut db) = db.lock() {
                     let result = (|| -> anyhow::Result<()> {
-                        if db.local_backup_due()? {
-                            db.create_local_backup()?;
+                        if db.db.local_backup_due()? {
+                            db.db.create_local_backup()?;
                         }
                         Ok(())
                     })();
@@ -207,6 +301,9 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             boot,
+            license_status,
+            import_license,
+            export_activation_request,
             setup,
             login,
             logout,

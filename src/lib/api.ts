@@ -6,6 +6,9 @@ export const isDesktop = isTauri();
 
 const nativeApi: Api = {
   boot: () => invoke('boot'),
+  licenseStatus: () => invoke('license_status'),
+  importLicense: () => invoke('import_license'),
+  exportActivationRequest: () => invoke('export_activation_request'),
   setup: (name, owner, password) => invoke('setup', { name, owner, password }),
   login: (owner, password) => invoke('login', { owner, password }),
   logout: (token) => invoke('logout', { token }),

@@ -12,4 +12,9 @@ playwright-report/
 test-results/
 *.sqlite*
 *.karivo
+*.karivo-license.json
+*activation-request.json
+**/private.pem
+**/*private-key*.pem
+__pycache__/
 

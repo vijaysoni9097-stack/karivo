@@ -4,12 +4,14 @@ import {
   ArrowRight,
   ArrowRightLeft,
   Box,
+  BookOpen,
   CheckCircle2,
   CloudOff,
   Database,
   Gem,
   LayoutDashboard,
   LoaderCircle,
+  KeyRound,
   LogOut,
   Search,
   Settings2,
@@ -18,9 +20,11 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
-import type { Boot, Session, Snapshot } from './types';
+import type { Boot, LicenseStatus, Session, Snapshot } from './types';
 import { api, isDesktop } from './lib/api';
 import { PartyEditor, ShopSettings } from './components/BillingForms';
+import { ActivationScreen, LicensePanel, licenseDate } from './components/Licensing';
+import { Ledger } from './components/Ledger';
 import { businessDate, displayDate } from './lib/calculations';
 import { Alert, Brand, Dialog, Field, Submit, useFormAction } from './components/ui';
 import {
@@ -51,6 +55,7 @@ import {
 const routes = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard },
   { id: 'transactions', label: 'Transactions', icon: ArrowRightLeft },
+  { id: 'ledger', label: 'Combined ledger', icon: BookOpen },
   { id: 'parties', label: 'Customers & suppliers', icon: Users },
   { id: 'stock', label: 'Stock & inventory', icon: Box },
   { id: 'payments', label: 'Payments', icon: Wallet },
@@ -58,6 +63,7 @@ const routes = [
   { id: 'types', label: 'Item types', icon: Settings2 },
   { id: 'backups', label: 'Backups & recovery', icon: Database },
   { id: 'settings', label: 'Shop & GST settings', icon: Settings2 },
+  { id: 'license', label: 'License & activation', icon: KeyRound },
 ] as const;
 
 export default function App() {
@@ -66,16 +72,20 @@ export default function App() {
   const [session, setSession] = useState<Session | null>(null);
   const [data, setData] = useState<Snapshot | null>(null);
   const [route, setRoute] = useState<Route>('overview');
+  const [ledgerPartyId, setLedgerPartyId] = useState('');
   const [modal, setModal] = useState<Modal>(null);
   const [search, setSearch] = useState('');
   const [toast, setToast] = useState('');
   const [backupError, setBackupError] = useState('');
   const [backupBusy, setBackupBusy] = useState(false);
+  const [readOnlyAcknowledged, setReadOnlyAcknowledged] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
   const initialize = useCallback(async () => {
     setInitialError('');
     try {
       const result = await api.boot();
+      if (isDesktop && !result.license)
+        throw new Error('The desktop license status could not be loaded. Restart Karivo.');
       setBoot(result);
       if (!isDesktop) {
         const preview = await api.login('', '');
@@ -121,10 +131,17 @@ export default function App() {
   useEffect(() => {
     if (!session || !isDesktop) return;
     const timer = window.setInterval(() => {
-      void api
-        .snapshot(session.token)
-        .then(setData)
-        .catch((cause) => setBackupError(`Could not refresh workspace: ${String(cause)}`));
+      void (async () => {
+        const license = await api.licenseStatus();
+        setBoot((previous) => (previous ? { ...previous, license } : previous));
+        if (!license.canRead) {
+          setSession(null);
+          setData(null);
+          setModal(null);
+          return;
+        }
+        setData(await api.snapshot(session.token));
+      })().catch((cause) => setBackupError(`Could not refresh workspace: ${String(cause)}`));
     }, 60_000);
     return () => window.clearInterval(timer);
   }, [session]);
@@ -134,9 +151,44 @@ export default function App() {
     setData(snapshot);
     setSession(value);
     setRoute('overview');
+    if (isDesktop) {
+      const license = await api.licenseStatus();
+      setBoot((previous) => (previous ? { ...previous, license } : previous));
+    }
+  }
+  async function licenseChanged(license: LicenseStatus) {
+    const current = await api.boot();
+    setBoot({ ...current, license });
+    if (!license.canRead) {
+      setSession(null);
+      setData(null);
+      setModal(null);
+    }
+    if (license.canWrite) setReadOnlyAcknowledged(false);
+  }
+  function openModal(next: Modal) {
+    const readAction =
+      next === null || next === 'export' || (typeof next === 'object' && 'billId' in next);
+    if (isDesktop && boot?.license && !boot.license.canWrite && !readAction) {
+      setRoute('license');
+      setToast(
+        'Renew your license to add or change records. Existing records and backup export remain available.',
+      );
+      return;
+    }
+    setModal(next);
   }
   async function complete(task: () => Promise<unknown>, message: string) {
-    await task();
+    try {
+      await task();
+    } catch (cause) {
+      const message = String(cause instanceof Error ? cause.message : cause);
+      if (isDesktop && message.includes('LICENSE_REQUIRED:')) {
+        await licenseChanged(await api.licenseStatus());
+        throw new Error(message.replace('LICENSE_REQUIRED: ', ''));
+      }
+      throw cause;
+    }
     if (session) setData(await api.snapshot(session.token));
     setModal(null);
     setToast(message);
@@ -205,6 +257,21 @@ export default function App() {
         <p>Opening your workspace…</p>
       </div>
     );
+  if (
+    isDesktop &&
+    boot.license &&
+    (!boot.license.canRead || (!boot.license.canWrite && !session && !readOnlyAcknowledged))
+  ) {
+    return (
+      <ActivationScreen
+        status={boot.license}
+        onChanged={licenseChanged}
+        onReadOnly={
+          boot.initialized && boot.license.canRead ? () => setReadOnlyAcknowledged(true) : undefined
+        }
+      />
+    );
+  }
   if (!session || !data)
     return (
       <>
@@ -222,7 +289,15 @@ export default function App() {
       </>
     );
 
-  const props = { data, open: setModal, navigate: setRoute };
+  const props = {
+    data,
+    open: openModal,
+    navigate: setRoute,
+    viewLedger: (partyId: string) => {
+      setLedgerPartyId(partyId);
+      setRoute('ledger');
+    },
+  };
   const formProps = { data, token: session.token, complete };
   const selectedBill =
     modal && typeof modal === 'object' && 'billId' in modal
@@ -274,13 +349,14 @@ export default function App() {
           </div>
           <div className="nav-caption">WORKSPACE</div>
           <nav aria-label="Main navigation">
-            {routes.map((item, i) => (
+            {routes.map((item) => (
               <div key={item.id}>
-                {i === 5 && <div className="nav-caption settings-caption">MANAGE</div>}
+                {item.id === 'rates' && <div className="nav-caption settings-caption">MANAGE</div>}
                 <button
                   className={`nav-item ${route === item.id ? 'active' : ''}`}
                   aria-current={route === item.id ? 'page' : undefined}
                   onClick={() => {
+                    if (item.id === 'ledger') setLedgerPartyId('');
                     setRoute(item.id);
                     setSearch('');
                   }}
@@ -316,7 +392,7 @@ export default function App() {
               </button>
             </div>
             <div className="version">
-              KARIVO <span>v0.2.0 · Development build</span>
+              KARIVO <span>v0.3.0 · Development build</span>
             </div>
           </div>
         </aside>
@@ -354,6 +430,19 @@ export default function App() {
               <div className="topbar-date">{displayDate(businessDate())}</div>
             </div>
           </header>
+          {isDesktop &&
+            boot.license &&
+            (!boot.license.canWrite || boot.license.daysRemaining <= 30) && (
+              <div className="license-banner" role="status">
+                <KeyRound size={16} />
+                <span>
+                  {boot.license.canWrite
+                    ? `License expires ${licenseDate(boot.license.expiresAtUtc)}. Renew with a new file before expiry.`
+                    : boot.license.message}
+                </span>
+                <button onClick={() => setRoute('license')}>License & renewal</button>
+              </div>
+            )}
           {backupError && (
             <div className="backup-error" role="alert">
               <CloudOff size={17} />
@@ -367,11 +456,42 @@ export default function App() {
           <main className="main-content" id="main-content">
             {route === 'overview' && <Overview {...props} />}
             {route === 'transactions' && <Transactions {...props} search={search} />}
+            {route === 'ledger' && (
+              <Ledger
+                key={ledgerPartyId}
+                data={data}
+                open={openModal}
+                initialPartyId={ledgerPartyId}
+                print={async () => {
+                  if (isDesktop) await api.printBill(session.token);
+                  else window.print();
+                }}
+              />
+            )}
             {route === 'parties' && <Parties {...props} />}
             {route === 'stock' && <StockScreen {...props} />}
             {route === 'payments' && <Payments {...props} />}
             {route === 'rates' && <Rates {...props} />}
-            {route === 'settings' && <ShopSettings {...formProps} />}
+            {route === 'settings' && (
+              <fieldset
+                className="license-fieldset"
+                disabled={isDesktop && !boot.license?.canWrite}
+              >
+                <ShopSettings {...formProps} />
+              </fieldset>
+            )}
+            {route === 'license' &&
+              (boot.license ? (
+                <LicensePanel status={boot.license} onChanged={licenseChanged} />
+              ) : (
+                <section className="panel license-preview-note">
+                  <h2>License & activation</h2>
+                  <p>
+                    Offline activation is available in the installed desktop app. This browser
+                    preview uses sample data.
+                  </p>
+                </section>
+              ))}
             {route === 'types' && (
               <Types
                 {...props}
@@ -436,7 +556,7 @@ export default function App() {
               onRestored={restored}
             />
           )}
-          {selectedBill && <BillView {...formProps} bill={selectedBill} open={setModal} />}
+          {selectedBill && <BillView {...formProps} bill={selectedBill} open={openModal} />}
         </Dialog>
       )}
       {selectedBill &&
