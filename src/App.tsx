@@ -5,6 +5,7 @@ import {
   ArrowRightLeft,
   Box,
   BookOpen,
+  Banknote,
   CheckCircle2,
   CloudOff,
   Database,
@@ -13,6 +14,7 @@ import {
   LoaderCircle,
   KeyRound,
   LogOut,
+  ReceiptIndianRupee,
   Search,
   Settings2,
   ShieldCheck,
@@ -25,14 +27,16 @@ import { api, isDesktop } from './lib/api';
 import { PartyEditor, ShopSettings } from './components/BillingForms';
 import { ActivationScreen, LicensePanel, licenseDate } from './components/Licensing';
 import { Ledger } from './components/Ledger';
+import { CashBook } from './components/CashBook';
+import { Expenses } from './components/Expenses';
+import { RateHistory } from './components/RateHistory';
 import { businessDate, displayDate } from './lib/calculations';
-import { Alert, Brand, Dialog, Field, Submit, useFormAction } from './components/ui';
+import { Alert, Brand, Dialog, Field, LicenseNotice, Submit, useFormAction } from './components/ui';
 import {
   Backups,
   Overview,
   Parties,
   Payments,
-  Rates,
   StockScreen,
   Transactions,
   Types,
@@ -46,7 +50,6 @@ import {
   ExportForm,
   PartyForm,
   PaymentForm,
-  RateForm,
   RestoreForm,
   StockForm,
   TypeForm,
@@ -56,10 +59,12 @@ const routes = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard },
   { id: 'transactions', label: 'Transactions', icon: ArrowRightLeft },
   { id: 'ledger', label: 'Combined ledger', icon: BookOpen },
+  { id: 'cashbook', label: 'Cash book', icon: Banknote },
+  { id: 'expenses', label: 'Expenses', icon: ReceiptIndianRupee },
   { id: 'parties', label: 'Customers & suppliers', icon: Users },
   { id: 'stock', label: 'Stock & inventory', icon: Box },
   { id: 'payments', label: 'Payments', icon: Wallet },
-  { id: 'rates', label: 'Daily rates', icon: Gem },
+  { id: 'rates', label: 'Rate history', icon: Gem },
   { id: 'types', label: 'Item types', icon: Settings2 },
   { id: 'backups', label: 'Backups & recovery', icon: Database },
   { id: 'settings', label: 'Shop & GST settings', icon: Settings2 },
@@ -178,7 +183,11 @@ export default function App() {
     }
     setModal(next);
   }
-  async function complete(task: () => Promise<unknown>, message: string) {
+  async function complete(
+    task: () => Promise<unknown>,
+    message: string,
+    options?: { keepOpen?: boolean },
+  ) {
     try {
       await task();
     } catch (cause) {
@@ -190,7 +199,7 @@ export default function App() {
       throw cause;
     }
     if (session) setData(await api.snapshot(session.token));
-    setModal(null);
+    if (!options?.keepOpen) setModal(null);
     setToast(message);
   }
   async function restored() {
@@ -254,7 +263,7 @@ export default function App() {
       <div className="loading-screen">
         <Brand />
         <LoaderCircle className="spin" size={24} />
-        <p>Opening your workspace…</p>
+        <p>Opening Karivo…</p>
       </div>
     );
   if (
@@ -306,7 +315,6 @@ export default function App() {
   const headings: Record<string, [string, string]> = {
     sale: ['New sale', 'Enter metal details and record a customer sale.'],
     purchase: ['New purchase', 'Receive metal stock and record a supplier purchase.'],
-    rate: ['Set daily rate', 'Price one gram of 100% fine gold or silver.'],
     party: ['Add trading partner', 'One profile for a customer, a supplier, or both.'],
     type: ['Create item type', 'Add a form of gold or silver your shop trades.'],
     stock: ['Record opening stock', 'Bring your existing metal quantities into Karivo.'],
@@ -316,7 +324,10 @@ export default function App() {
       'A portable recovery copy for a pendrive or chosen folder.',
     ],
     restore: ['Restore a backup', 'Recover records from an encrypted .karivo archive.'],
-    editParty: ['Edit customer / supplier', 'Update contact details and GST information.'],
+    editParty: [
+      'Edit customer / supplier',
+      'Change the name, phone number, address or GST details.',
+    ],
     localRestore: [
       'Restore local snapshot',
       'Replace current records with the selected on-disk snapshot.',
@@ -343,7 +354,6 @@ export default function App() {
             <div className="shop-avatar">{data.shop.name.slice(0, 1)}</div>
             <div>
               <strong>{data.shop.name}</strong>
-              <small>Local workspace</small>
             </div>
             <ShieldCheck size={16} />
           </div>
@@ -392,7 +402,7 @@ export default function App() {
               </button>
             </div>
             <div className="version">
-              KARIVO <span>v0.3.0 · Development build</span>
+              KARIVO <span>v0.8.0 · Development build</span>
             </div>
           </div>
         </aside>
@@ -416,7 +426,7 @@ export default function App() {
                 <Search size={16} />
                 <input
                   ref={searchRef}
-                  placeholder="Search transactions…"
+                  placeholder="Name, mobile or bill no.…"
                   value={search}
                   aria-label="Search transactions"
                   onChange={(e) => {
@@ -455,7 +465,9 @@ export default function App() {
           )}
           <main className="main-content" id="main-content">
             {route === 'overview' && <Overview {...props} />}
-            {route === 'transactions' && <Transactions {...props} search={search} />}
+            {route === 'transactions' && (
+              <Transactions {...props} search={search} onSearchChange={setSearch} />
+            )}
             {route === 'ledger' && (
               <Ledger
                 key={ledgerPartyId}
@@ -469,9 +481,19 @@ export default function App() {
               />
             )}
             {route === 'parties' && <Parties {...props} />}
+            {route === 'cashbook' && (
+              <CashBook
+                {...formProps}
+                open={openModal}
+                readOnly={isDesktop && !boot.license?.canWrite}
+              />
+            )}
             {route === 'stock' && <StockScreen {...props} />}
+            {route === 'expenses' && (
+              <Expenses {...formProps} readOnly={isDesktop && !boot.license?.canWrite} />
+            )}
             {route === 'payments' && <Payments {...props} />}
-            {route === 'rates' && <Rates {...props} />}
+            {route === 'rates' && <RateHistory {...props} />}
             {route === 'settings' && (
               <fieldset
                 className="license-fieldset"
@@ -513,11 +535,7 @@ export default function App() {
             )}
           </main>
           <footer className="app-footer">
-            <span>Karivo · Made for the finer details.</span>
-            <span>
-              <ShieldCheck size={12} />
-              Your working database stays local
-            </span>
+            <LicenseNotice />
           </footer>
         </div>
       </div>
@@ -529,7 +547,6 @@ export default function App() {
           wide={modal === 'sale' || modal === 'purchase' || !!selectedBill}
         >
           {(modal === 'sale' || modal === 'purchase') && <BillForm {...formProps} kind={modal} />}
-          {modal === 'rate' && <RateForm {...formProps} />}
           {modal === 'party' && <PartyForm {...formProps} />}
           {typeof modal === 'object' && 'editPartyId' in modal && (
             <PartyEditor
@@ -588,6 +605,8 @@ function Auth({
   const [owner, setOwner] = useState('');
   const [password, setPassword] = useState('');
   const [repeat, setRepeat] = useState('');
+  const [openingCash, setOpeningCash] = useState('');
+  const [openingDate, setOpeningDate] = useState(businessDate());
   const form = useFormAction(async () => {
     if (!isDesktop) {
       await accept(await api.login('', ''));
@@ -595,7 +614,9 @@ function Auth({
     }
     if (!boot.initialized && password !== repeat) throw new Error('Passwords do not match.');
     await accept(
-      boot.initialized ? await api.login(owner, password) : await api.setup(name, owner, password),
+      boot.initialized
+        ? await api.login(owner, password)
+        : await api.setup(name, owner, password, openingCash, openingDate),
     );
   });
   return (
@@ -628,7 +649,7 @@ function Auth({
         <div className="auth-form-wrap">
           <span className="auth-pill">
             <span className="live-dot" />
-            YOUR LOCAL WORKSPACE
+            WELCOME TO KARIVO
           </span>
           <h1>{boot.initialized ? 'Welcome back.' : 'Make yourself at home.'}</h1>
           <p>
@@ -651,6 +672,31 @@ function Auth({
                       autoComplete="organization"
                     />
                   </Field>
+                )}
+                {!boot.initialized && (
+                  <>
+                    <Field
+                      label="Opening cash (₹)"
+                      hint="Physical cash in hand at the start of this date. Enter 0 if none."
+                    >
+                      <input
+                        inputMode="decimal"
+                        value={openingCash}
+                        onChange={(e) => setOpeningCash(e.target.value)}
+                        placeholder="0.00"
+                        required
+                      />
+                    </Field>
+                    <Field label="Opening cash date">
+                      <input
+                        type="date"
+                        value={openingDate}
+                        max={businessDate()}
+                        onChange={(e) => setOpeningDate(e.target.value)}
+                        required
+                      />
+                    </Field>
+                  </>
                 )}
                 <Field label="Username">
                   <input
@@ -707,7 +753,7 @@ function Auth({
                 ? 'Open sample workspace'
                 : boot.initialized
                   ? 'Sign in to workspace'
-                  : 'Create local workspace'}
+                  : 'Set up shop'}
             </Submit>
           </form>
           {!boot.initialized && isDesktop && (
@@ -725,6 +771,7 @@ function Auth({
         </div>
         <div className="auth-bottom">
           KARIVO <span>Gold & silver, thoughtfully managed.</span>
+          <LicenseNotice />
         </div>
       </main>
     </div>

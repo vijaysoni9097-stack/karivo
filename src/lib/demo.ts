@@ -9,9 +9,12 @@ import type {
   BillDetails,
   OpeningBalances,
   Shop,
+  StockSource,
 } from '../types';
 import { emptyBalances, roughSummary, signedUnits, taxAmounts } from './billing';
 import { businessDate, calculate, formatUnits, parseUnits, totalMoney } from './calculations';
+import { dateRangeError } from './reports';
+import { normalizeExpense } from './expenses';
 
 type Lot = {
   id: string;
@@ -20,11 +23,15 @@ type Lot = {
   weight: bigint;
   originalWeight: bigint;
   billId: string | null;
+  source: StockSource['source'];
+  createdAt: string;
 };
 
 export function createDemoApi(): Api {
   const today = businessDate();
   const data: Snapshot = {
+    cashOpening: null,
+    expenses: [],
     shop: {
       name: 'Karivo Bullion',
       owner: 'Owner',
@@ -126,7 +133,7 @@ export function createDemoApi(): Api {
       )) {
         values[`${bill.kind}Cash`] += parseUnits(bill.total, 2) - parseUnits(bill.paid, 2);
         const rough = bill.details.rough;
-        if (rough) {
+        if (rough && !rough.cashSettlement) {
           const key =
             `${bill.kind}${rough.metal === 'gold' ? 'Gold' : 'Silver'}` as keyof OpeningBalances;
           values[key] += signedUnits(rough.newFine, 8) - signedUnits(rough.jamaFine, 8);
@@ -150,15 +157,33 @@ export function createDemoApi(): Api {
         false,
       );
     }
-    const groups = new Map<string, { itemTypeId: string; purity: string; weight: bigint }>();
+    const groups = new Map<
+      string,
+      { itemTypeId: string; purity: string; weight: bigint; sources: StockSource[] }
+    >();
     for (const lot of lots.filter((l) => l.weight > 0n)) {
       const key = `${lot.itemTypeId}:${lot.purity}`;
       const current = groups.get(key) ?? {
         itemTypeId: lot.itemTypeId,
         purity: lot.purity,
         weight: 0n,
+        sources: [],
       };
       current.weight += lot.weight;
+      const bill = data.bills.find((bill) => bill.id === lot.billId);
+      current.sources.push({
+        id: lot.id,
+        source: lot.source,
+        billId: lot.billId,
+        billNumber: bill?.number ?? null,
+        supplierInvoiceNumber: bill?.details.tax?.supplierInvoiceNumber ?? '',
+        partyName: bill?.partyName ?? '',
+        date: bill?.date ?? null,
+        createdAt: lot.createdAt,
+        originalWeight: formatUnits(lot.originalWeight, 3),
+        remainingWeight: formatUnits(lot.weight, 3),
+        fineWeight: formatUnits(lot.weight * parseUnits(lot.purity, 3), 8),
+      });
       groups.set(key, current);
     }
     data.stock = [...groups.values()].map((group) => {
@@ -170,6 +195,7 @@ export function createDemoApi(): Api {
         purity: group.purity,
         weight: formatUnits(group.weight, 3),
         fineWeight: formatUnits(group.weight * parseUnits(group.purity, 3), 8),
+        sources: group.sources,
       };
     });
   }
@@ -182,8 +208,10 @@ export function createDemoApi(): Api {
       const item = data.itemTypes.find((t) => t.id === line.itemTypeId && t.active);
       if (!item) throw new Error('Choose an active item type.');
       const rate = data.rates.find((r) => r.metal === item.metal && r.date === input.date);
-      if (!rate) throw new Error(`Set the ${item.metal} rate for ${input.date} first.`);
-      const result = calculate(line.weight, line.purity, rate.amount);
+      const amount = line.rate ?? rate?.amount;
+      if (amount === undefined)
+        throw new Error(`Enter the ${item.metal} rate per fine gram on this bill.`);
+      const result = calculate(line.weight, line.purity, amount);
       return {
         id: crypto.randomUUID(),
         ...line,
@@ -192,10 +220,10 @@ export function createDemoApi(): Api {
         purity: formatUnits(parseUnits(line.purity, 3), 3),
         fineWeight: result.fineWeight,
         value:
-          input.documentType === 'temp'
+          input.documentType === 'temp' && !input.rough?.cashPricing
             ? formatUnits(parseUnits(input.rough?.lineAmounts[index] ?? '0', 2), 2, false)
             : result.value,
-        rate: rate.amount,
+        rate: formatUnits(parseUnits(amount, 2), 2, false),
       };
     });
     const details: BillDetails = {
@@ -273,13 +301,12 @@ export function createDemoApi(): Api {
         party,
         input.kind,
         input.payment,
+        input.rough.cashPricing,
       );
     }
-    const total = formatUnits(
-      parseUnits(totalMoney(lines.map((l) => l.value)), 2) + taxTotal,
-      2,
-      false,
-    );
+    const total =
+      details.rough?.cashSettlement?.totalCash ??
+      formatUnits(parseUnits(totalMoney(lines.map((l) => l.value)), 2) + taxTotal, 2, false);
     if (parseUnits(input.payment, 2) > parseUnits(total, 2))
       throw new Error('Payment exceeds the bill total.');
     const workingLots = lots.map((l) => ({ ...l }));
@@ -293,6 +320,8 @@ export function createDemoApi(): Api {
           weight: parseUnits(line.weight, 3),
           originalWeight: parseUnits(line.weight, 3),
           billId: input.requestId,
+          source: 'purchase',
+          createdAt: new Date().toISOString(),
         });
       else {
         let needed = parseUnits(line.weight, 3);
@@ -322,6 +351,8 @@ export function createDemoApi(): Api {
           weight,
           originalWeight: weight,
           billId: input.requestId,
+          source: 'jama',
+          createdAt: new Date().toISOString(),
         });
       else {
         let needed = weight;
@@ -398,12 +429,86 @@ export function createDemoApi(): Api {
     exportActivationRequest: async () => {
       throw new Error('Use the installed desktop app to export its computer ID.');
     },
-    setup: async () => session,
+    setup: async (_name, _owner, _password, openingCash = '0', openingDate = today) => {
+      const amount = parseUnits(openingCash, 2);
+      if (
+        amount > 1_000_000_000_000_000n ||
+        !openingDate ||
+        openingDate > today ||
+        dateRangeError({ from: openingDate, to: openingDate })
+      )
+        throw new Error('Enter valid opening cash and a date on or before today.');
+      data.cashOpening = {
+        amount: formatUnits(amount, 2, false),
+        date: openingDate,
+        createdAt: new Date().toISOString(),
+      };
+      return session;
+    },
     login: async () => session,
     logout: async () => {},
     snapshot: async () => {
       recalculate();
       return structuredClone(data);
+    },
+    setOpeningCash: async (_, input) => {
+      const amount = parseUnits(input.amount, 2);
+      if (
+        amount > 1_000_000_000_000_000n ||
+        !input.date ||
+        input.date > today ||
+        dateRangeError({ from: input.date, to: input.date })
+      )
+        throw new Error('Enter valid opening cash and a date on or before today.');
+      const normalized = formatUnits(amount, 2, false);
+      if (data.cashOpening) {
+        if (data.cashOpening.amount !== normalized || data.cashOpening.date !== input.date)
+          throw new Error(
+            'Opening cash is already set. It cannot be changed because that would rewrite the cash book.',
+          );
+        return;
+      }
+      data.cashOpening = {
+        amount: normalized,
+        date: input.date,
+        createdAt: new Date().toISOString(),
+      };
+    },
+    addExpense: async (_, input) => {
+      const normalized = normalizeExpense(input);
+      const existing = data.expenses.find((expense) => expense.id === normalized.requestId);
+      if (existing) {
+        if (
+          (['date', 'category', 'amount', 'mode', 'payee', 'note'] as const).some(
+            (key) => existing[key] !== normalized[key],
+          )
+        )
+          throw new Error(
+            'This expense request was already saved with different details. Start a new expense.',
+          );
+        return existing.id;
+      }
+      const { requestId, ...details } = normalized;
+      data.expenses.unshift({
+        ...details,
+        id: requestId,
+        status: 'posted',
+        createdAt: new Date().toISOString(),
+        cancelledAt: null,
+        cancellationReason: '',
+      });
+      return requestId;
+    },
+    cancelExpense: async (_, id, reason) => {
+      const clean = reason.trim();
+      if (!clean || [...clean].length > 300 || /[\u0000-\u001f\u007f-\u009f]/.test(clean))
+        throw new Error('Enter a cancellation reason (up to 300 characters).');
+      const expense = data.expenses.find((expense) => expense.id === id);
+      if (!expense) throw new Error('Expense not found.');
+      if (expense.status === 'void') return;
+      expense.status = 'void';
+      expense.cancelledAt = new Date().toISOString();
+      expense.cancellationReason = clean;
     },
     saveRate: async (_, metal, date, amount) => {
       calculate('1', '100', amount);
@@ -527,6 +632,8 @@ export function createDemoApi(): Api {
         weight: parseUnits(input.weight, 3),
         originalWeight: parseUnits(input.weight, 3),
         billId: null,
+        source: 'opening',
+        createdAt: new Date().toISOString(),
       });
       recalculate();
     },

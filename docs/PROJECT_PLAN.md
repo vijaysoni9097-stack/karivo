@@ -2,7 +2,7 @@
 
 Status: implementation started, 4 November 2026. This document remains the target product plan. See [README](../README.md) for the current build's implemented features, run instructions, and remaining work.
 
-The first implementation includes Tauri/React, a native SQLite service, local owner setup/login, rates, types, parties, sales/purchases, payments, stock, cancellation, bill printing, hourly local snapshots, and portable encrypted export/restore. Google Drive integration is not yet implemented. Local snapshots are currently unencrypted; portable exports are encrypted. Windows verification, final accounting/reporting requirements, and production release preparation remain outstanding.
+The first implementation includes Tauri/React, a native SQLite service, local owner setup/login, rates, types, parties, sales/purchases, payments, stock, cancellation, bill printing, local snapshots every 3 hours, and portable encrypted export/restore. Google Drive integration is not yet implemented. Local snapshots are currently unencrypted; portable exports are encrypted. Windows verification, final accounting/reporting requirements, and production release preparation remain outstanding.
 
 The user subsequently confirmed customer name/phone/address, separate genuine GST bills and temporary receipts, and that temporary bills **also post to accounts**. The temporary format includes Badla as a percentage added to fine weight, old cash/metal balances, and Jama metal settlement. Version 0.2 implements those workflows, opening cash/fine balances, GST profiles, tax splits, and separate print layouts. [Billing details](BILLING.md) describe the current behavior and limits; they supersede the earlier statements below that metal settlement, opening balances, and taxes were unspecified.
 
@@ -10,7 +10,19 @@ Version 0.3 adds the user's requested **completely offline licensing**: export a
 
 The combined ledger follows the supplied video's party-summary layout, with date selection, Naam/debit and Jama/credit period movements, closing fine-metal/cash balances, zero-balance filtering, detail drill-down, and balance/detail printing. Overview also supports a selected date range. [Report details](REPORTS.md) explain date cutoffs and balance signs.
 
+Version 0.4 follows the latest pricing request: new temporary bills default to **cash settlement**, automatically pricing fine grams at the selected date’s rate, adding Badla value and deducting Jama value. Cash-settled fine grams are not a second metal debt. Existing/reference metal-account settlement remains available. Receipts, ledgers, validation and schema-3 backup/restore preserve these settlement semantics. See [billing details](BILLING.md).
+
 ## 1. Confirmed requirements
+
+Version 0.8 adds invoice traceability to **Stock & inventory**: expand a stock row to see which purchase or received-metal receipt its available lots came from and open that bill. Source quantities follow FIFO sales/cancellations; opening stock remains clearly identified without an invented invoice. Existing stored links and backups are reused. See [stock invoice sources](STOCK.md).
+
+Version 0.7 follows the latest request: users enter agreed rates directly during a sale or purchase, without mandatory daily-rate setup. Each issued line keeps its rate, and **Rate history** provides date/source filters, original records and gold/silver rate-versus-date charts. Version 0.7.2 removes standalone daily/reference-rate controls, rate cards and automatic prefills; old reference entries stay in history. See [rate history](RATE_HISTORY.md).
+
+Version 0.6 adds **Expenses** for AC/Fan/Rent/Salaries/Tea/Snacks and custom categories. Paid cash expenses reduce the Cash book; other payment modes remain separate. Date/category filters, summary totals, cancellation history and schema-5 backup recovery are included. See [expenses](EXPENSES.md).
+
+Version 0.5.1 restricts Badla to **gold purchased by the shop**: extra fine milligrams (or their cash value) benefit the customer selling gold. Silver bills and gold sales hide Badla and reject nonzero adjustments; existing issued bills retain their stored amounts.
+
+Version 0.5 adds the requested **Cash book**. New shops enter opening cash during setup; existing shops enter it once on the Cash book page. Daily balances follow actual cash receipts/payments and carry forward by date. Schema 4 stores the opening amount/date and includes it in backup/restore. See [cash book details](CASH_BOOK.md).
 
 Karivo is an installed desktop application for Windows and macOS. It should feel like a modern website and remain usable without an internet connection.
 
@@ -21,9 +33,10 @@ The user confirmed:
 - Local login before entering the application.
 - Gold and silver, each with user-created item types, such as Batiya and Bread.
 - Entered weight and percentage/tunch determine fine weight.
-- A daily price per gram for each metal determines transaction value using **fine weight**.
+- A user-entered price per fine gram on each transaction determines value using **fine weight**.
 - Customer/supplier balances, payments, stock tracking, and printable bills in the first version.
-- Hourly automatic Google Drive backups and manual USB/pendrive backups.
+- One-time shop opening cash and a date-selectable daily cash book, following cash received and paid.
+- Automatic local backups every 3 hours, planned Google Drive uploads, and manual USB/pendrive backups.
 - Restoring backed-up records after data loss or failure.
 
 ## 2. Proposed technology
@@ -46,10 +59,10 @@ Tauri uses web technology inside native application windows and supports Windows
 1. **First-run setup:** shop identity, currency, shop timezone, owner account, and backup recovery setup. INR is a proposed default, not a confirmed currency requirement.
 2. **Login:** authenticate against a local account. Keep Google Drive account authorization separate from app login.
 3. **Dashboard:** today's gold/silver rates, sale/purchase totals, stock summary, outstanding balances, and last successful local/cloud backups.
-4. **Daily rates:** enter a rate for gold and silver, independently. Rates represent one gram of 100% fine metal.
+4. **Rate history:** inspect saved gold/silver purchase and sale rates by date, with a line chart. All rates represent one gram of 100% fine metal.
 5. **Item types:** create/edit types under the selected metal; archive types already used in transactions instead of deleting their history.
 6. **Customers and suppliers:** names, optional contact details, transaction history, payments, and outstanding balances. A party can be both a customer and supplier.
-7. **New sale/purchase:** choose party, date, metal and item type; enter weight and tunch; show fine weight, applied daily rate, and value immediately. Support multiple lines per bill.
+7. **New sale/purchase:** choose party, date, metal and item type; enter weight and tunch; enter the agreed rate and show fine weight and value immediately. Support multiple lines per bill.
 8. **Payments:** record money received or paid, with date, mode, reference, and allocation. Show paid and outstanding amounts on bills.
 9. **Stock:** opening quantities, purchase receipts, sale issues, documented adjustments, and reversals. Track entered and fine grams by metal and item type.
 10. **Bills and reports:** print/reprint bills and review sales, purchases, stock movement, and party ledgers by date.
@@ -82,7 +95,7 @@ Proposed implementation rules:
 - Proposed money policy: round each line value half-up to the currency's minor unit, then sum the rounded lines. INR examples use two decimal places. Confirm the shop's required rounding policy before release.
 - Store original weight, purity, applied rate, fine weight, rounded value, currency, and calculation version on each posted line.
 - Require a rate for the transaction's metal and business date before posting. Never silently reuse yesterday's rate.
-- Start with one shared daily rate per metal for both sales and purchases, matching the stated requirement. Separate buying/selling rates and per-entry overrides are future decisions.
+- Enter agreed rates on bills; purchases and sales may use different rates even on the same date. Daily-rate controls and automatic defaults are removed. Temporary bills use a shared entered rate for their same-metal items.
 - Correcting a daily rate affects subsequent entries only. Already posted bills retain their original applied rates and values.
 - Calculate previews immediately in the interface, then validate and recompute in the local service before committing.
 
@@ -132,7 +145,7 @@ The active database stays local. Google Drive contains copies of its contents in
 
 ### Automatic backups
 
-1. Create an hourly local snapshot while the app is running and the computer is awake. Check for an overdue backup at startup and after waking.
+1. Create a local snapshot every 3 hours while the app is running and the computer is awake. Check for an overdue backup at startup and after waking.
 2. Use SQLite's Online Backup API to snapshot the live database consistently; do not copy only an open `.db` file. See [SQLite backup documentation](https://sqlite.org/backup.html).
 3. Validate the snapshot and its relationships, then package it with required attachments, shop identity, format/schema versions, timestamp, and checksums.
 4. Encrypt the archive with authenticated encryption using an established library. Provide an owner-held recovery secret that works on a replacement computer; relying only on a key in the original computer's credential store would prevent disaster recovery.
@@ -141,9 +154,9 @@ The active database stays local. Google Drive contains copies of its contents in
 
 Proposed Drive storage is an app-created folder with `drive.file` authorization, limiting access to app-related files. Validate account reconnection and discovery of existing backups on a fresh installation before release. Google's [scope guide](https://developers.google.com/workspace/drive/api/guides/api-specific-auth) explains this permission. A hidden [appDataFolder](https://developers.google.com/workspace/drive/api/guides/appdata) is an alternative, but users cannot browse it in Drive's interface.
 
-Proposed retention is 48 hourly, 30 daily, and 12 monthly successful backups, subject to available space and owner preference. Prune only after a new verified backup exists; preserve required queued snapshots and the last verified copy. Report full disk, Drive quota, and expired authorization clearly.
+Confirmed local retention is the last 48 hours (2 days), measured by each snapshot’s creation time. Older managed local snapshot files and their history entries are removed automatically after a recent recovery copy is verified. Cleanup runs after successful snapshots and during the app’s minute-by-minute backup check. USB exports, files outside the managed backup folder, and pre-upgrade recovery copies are excluded. Cloud retention remains a separate future decision. Prune only after a new verified backup exists; preserve required queued snapshots and the last verified copy. Report full disk, Drive quota, and expired authorization clearly.
 
-Hourly off-device protection depends on the computer being awake, the application running, and uploads succeeding. Work since the last successful off-device snapshot remains exposed to total computer loss; an offline period can make that interval longer than an hour. Scheduling while the app is closed would require an additional background service or operating system task.
+Scheduled off-device protection depends on the computer being awake, the application running, and uploads succeeding. Work since the last successful off-device snapshot remains exposed to total computer loss; an offline period can extend that interval beyond 3 hours. Scheduling while the app is closed would require an additional background service or operating system task.
 
 ### Manual USB backup
 

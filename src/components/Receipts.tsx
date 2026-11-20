@@ -1,11 +1,16 @@
 import type { Bill, Snapshot } from '../types';
-import { displayDate, money, outstanding } from '../lib/calculations';
+import { displayDate, money, outstanding, formatUnits, parseUnits } from '../lib/calculations';
+import { signedUnits } from '../lib/billing';
 import { fixedGrams } from '../lib/billing';
 
 export function DocumentPrint({ bill, data }: { bill: Bill; data: Snapshot }) {
   const rough = bill.details.rough;
+  const cash = rough?.cashSettlement;
   const tax = bill.details.tax;
   const party = bill.details.party;
+  const showBadla =
+    rough &&
+    ((rough.metal === 'gold' && bill.kind === 'purchase') || parseUnits(rough.badlaFine, 8) > 0n);
   if (rough)
     return (
       <article className="rough-receipt">
@@ -56,18 +61,30 @@ export function DocumentPrint({ bill, data }: { bill: Bill; data: Snapshot }) {
                 <td>{fixedGrams(line.fineWeight)}</td>
               </tr>
             ))}
-            <tr className="receipt-badla">
-              <td />
-              <td>
-                <strong>Badla</strong>
-              </td>
-              <td colSpan={2}>
-                {fixedGrams(rough.itemFine)} × {Number(rough.badlaPercent).toFixed(3)}%
-              </td>
-              <td>{fixedGrams(rough.badlaFine)}</td>
-            </tr>
+            {showBadla && (
+              <tr className="receipt-badla">
+                <td>{cash?.badlaCash ?? ''}</td>
+                <td>
+                  <strong>Badla</strong>
+                </td>
+                <td colSpan={2}>
+                  {fixedGrams(rough.itemFine)} × {Number(rough.badlaPercent).toFixed(3)}%
+                </td>
+                <td>{fixedGrams(rough.badlaFine)}</td>
+              </tr>
+            )}
             <tr className="receipt-total-row">
-              <td>{Number(bill.total) ? bill.total : ''}</td>
+              <td>
+                {cash
+                  ? formatUnits(
+                      parseUnits(cash.baseCash, 2) + parseUnits(cash.badlaCash, 2),
+                      2,
+                      false,
+                    )
+                  : Number(bill.total)
+                    ? bill.total
+                    : ''}
+              </td>
               <td colSpan={3}>
                 New Total <span>{Number(rough.enteredWeight).toFixed(3)} gm.</span>
               </td>
@@ -79,7 +96,15 @@ export function DocumentPrint({ bill, data }: { bill: Bill; data: Snapshot }) {
               <td>{fixedGrams(rough.oldFine)}</td>
             </tr>
             <tr className="receipt-total-row">
-              <td>{rough.combinedCash}</td>
+              <td>
+                {cash
+                  ? formatUnits(
+                      signedUnits(rough.combinedCash, 2) + parseUnits(cash.jamaCash, 2),
+                      2,
+                      false,
+                    )
+                  : rough.combinedCash}
+              </td>
               <td colSpan={3}>Total</td>
               <td>{fixedGrams(rough.combinedFine)}</td>
             </tr>
@@ -91,7 +116,7 @@ export function DocumentPrint({ bill, data }: { bill: Bill; data: Snapshot }) {
             </tr>
             {rough.jama.map((line) => (
               <tr key={line.id}>
-                <td />
+                <td>{cash ? line.value : ''}</td>
                 <td className="receipt-item">{line.itemName}</td>
                 <td>{Number(line.weight).toFixed(3)}</td>
                 <td>{Number(line.purity).toFixed(3)}</td>
@@ -102,6 +127,13 @@ export function DocumentPrint({ bill, data }: { bill: Bill; data: Snapshot }) {
               <tr>
                 <td />
                 <td colSpan={4}>No Jama metal</td>
+              </tr>
+            )}
+            {cash && (
+              <tr>
+                <td />
+                <td colSpan={3}>Fine settled in cash @{cash.rate}/g</td>
+                <td>-{fixedGrams(cash.netFine)}</td>
               </tr>
             )}
             <tr>
@@ -121,9 +153,15 @@ export function DocumentPrint({ bill, data }: { bill: Bill; data: Snapshot }) {
           {bill.kind === 'sale' ? 'customer owes the shop' : 'shop owes the supplier'}. Negative
           BAKI is the reverse.
           <br />
-          Fine balances use full precision; printed weights are rounded to 0.001 g.
-          <br />
-          Badla adjusts the account; it does not create physical stock.
+          {cash
+            ? 'This bill settles in cash. Fine grams are pricing quantities; any old metal balance stays separate.'
+            : 'Fine balances use full precision; printed weights are rounded to 0.001 g.'}
+          {showBadla && (
+            <>
+              <br />
+              Badla is an extra account benefit; it does not create physical stock.
+            </>
+          )}
         </footer>
       </article>
     );

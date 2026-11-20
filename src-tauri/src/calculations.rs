@@ -118,7 +118,7 @@ pub fn rate_units(amount: &str) -> Result<i64> {
 
 pub fn calculate(weight: &str, purity: &str, rate: i64) -> Result<Calculation> {
     let (weight, purity) = weight_and_purity(weight, purity)?;
-    ensure!(rate > 0 && rate <= 1_000_000_000, "Invalid daily rate.");
+    ensure!(rate > 0 && rate <= 1_000_000_000, "Invalid metal rate.");
     let fine = weight * purity;
     let value = i64::try_from((i128::from(fine) * i128::from(rate) + 50_000_000) / 100_000_000)?;
     Ok(Calculation {

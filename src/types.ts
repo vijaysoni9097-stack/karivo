@@ -108,11 +108,13 @@ export interface TaxInvoice {
   lines: TaxLine[];
 }
 export interface RoughInput {
+  cashPricing?: boolean;
   badlaPercent: string;
   lineAmounts: string[];
   jama: LineInput[];
 }
 export interface RoughSummary {
+  cashSettlement?: CashSettlement | null;
   metal: Metal;
   badlaPercent: string;
   badlaFine: string;
@@ -127,6 +129,14 @@ export interface RoughSummary {
   finalCash: string;
   finalFine: string;
   jama: BillLine[];
+}
+export interface CashSettlement {
+  rate: string;
+  baseCash: string;
+  badlaCash: string;
+  jamaCash: string;
+  totalCash: string;
+  netFine: string;
 }
 export interface BillDetails {
   shop: Shop | null;
@@ -180,6 +190,20 @@ export interface Stock {
   purity: string;
   weight: string;
   fineWeight: string;
+  sources: StockSource[];
+}
+export interface StockSource {
+  id: string;
+  source: 'purchase' | 'jama' | 'opening';
+  billId: string | null;
+  billNumber: string | null;
+  supplierInvoiceNumber: string;
+  partyName: string;
+  date: string | null;
+  createdAt: string;
+  originalWeight: string;
+  remainingWeight: string;
+  fineWeight: string;
 }
 export interface Backup {
   id: string;
@@ -190,6 +214,8 @@ export interface Backup {
 }
 export interface Snapshot {
   shop: Shop;
+  cashOpening: CashOpening | null;
+  expenses: Expense[];
   itemTypes: ItemType[];
   rates: Rate[];
   parties: Party[];
@@ -198,10 +224,36 @@ export interface Snapshot {
   stock: Stock[];
   backups: Backup[];
 }
+export interface CashOpening {
+  amount: string;
+  date: string;
+  createdAt: string;
+}
+export interface CashOpeningInput {
+  amount: string;
+  date: string;
+}
+export interface ExpenseInput {
+  requestId: string;
+  date: string;
+  category: string;
+  amount: string;
+  mode: string;
+  payee: string;
+  note: string;
+}
+export interface Expense extends Omit<ExpenseInput, 'requestId'> {
+  id: string;
+  createdAt: string;
+  status: 'posted' | 'void';
+  cancelledAt: string | null;
+  cancellationReason: string;
+}
 export interface LineInput {
   itemTypeId: string;
   weight: string;
   purity: string;
+  rate?: string;
 }
 export interface BillInput {
   requestId: string;
@@ -229,10 +281,19 @@ export interface Api {
   licenseStatus(): Promise<LicenseStatus>;
   importLicense(): Promise<LicenseStatus | null>;
   exportActivationRequest(): Promise<boolean>;
-  setup(name: string, owner: string, password: string): Promise<Session>;
+  setup(
+    name: string,
+    owner: string,
+    password: string,
+    openingCash?: string,
+    openingDate?: string,
+  ): Promise<Session>;
   login(owner: string, password: string): Promise<Session>;
   logout(token: string): Promise<void>;
   snapshot(token: string): Promise<Snapshot>;
+  setOpeningCash(token: string, input: CashOpeningInput): Promise<void>;
+  addExpense(token: string, input: ExpenseInput): Promise<string>;
+  cancelExpense(token: string, id: string, reason: string): Promise<void>;
   saveRate(token: string, metal: Metal, date: string, amount: string): Promise<void>;
   addType(token: string, metal: Metal, name: string): Promise<void>;
   archiveType(token: string, id: string): Promise<void>;

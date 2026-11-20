@@ -29,8 +29,36 @@ fn boot(db: Db<'_>) -> Result<Boot, String> {
     Ok(boot)
 }
 #[tauri::command(async)]
-fn setup(db: Db<'_>, name: String, owner: String, password: String) -> Result<Session, String> {
-    db_call!(db, Access::Write, setup, &name, &owner, &password)
+fn setup(
+    db: Db<'_>,
+    name: String,
+    owner: String,
+    password: String,
+    opening_cash: String,
+    opening_date: String,
+) -> Result<Session, String> {
+    db_call!(
+        db,
+        Access::Write,
+        setup_with_opening_cash,
+        &name,
+        &owner,
+        &password,
+        &opening_cash,
+        &opening_date
+    )
+}
+#[tauri::command(async)]
+fn set_opening_cash(db: Db<'_>, token: String, input: CashOpeningInput) -> Result<(), String> {
+    db_call!(db, Access::Write, set_opening_cash, &token, input)
+}
+#[tauri::command(async)]
+fn add_expense(db: Db<'_>, token: String, input: ExpenseInput) -> Result<String, String> {
+    db_call!(db, Access::Write, add_expense, &token, input)
+}
+#[tauri::command(async)]
+fn cancel_expense(db: Db<'_>, token: String, id: String, reason: String) -> Result<(), String> {
+    db_call!(db, Access::Write, cancel_expense, &token, &id, &reason)
 }
 #[tauri::command(async)]
 fn login(db: Db<'_>, owner: String, password: String) -> Result<Session, String> {
@@ -288,6 +316,8 @@ pub fn run() {
                     let result = (|| -> anyhow::Result<()> {
                         if db.db.local_backup_due()? {
                             db.db.create_local_backup()?;
+                        } else {
+                            db.db.prune_local_backups()?;
                         }
                         Ok(())
                     })();
@@ -308,6 +338,9 @@ pub fn run() {
             login,
             logout,
             snapshot,
+            set_opening_cash,
+            add_expense,
+            cancel_expense,
             save_rate,
             add_type,
             archive_type,

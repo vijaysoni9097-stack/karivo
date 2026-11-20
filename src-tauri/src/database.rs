@@ -72,7 +72,7 @@ impl Database {
         conn.execute_batch("PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA trusted_schema=OFF;")?;
         let version: i64 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
         ensure!(
-            version <= 2,
+            version <= 5,
             "This database requires a newer version of Karivo."
         );
         if version == 0 {
@@ -95,6 +95,51 @@ impl Database {
                 )?;
             }
             migrate_v2(&conn)?;
+        }
+        let current: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
+        if current == 2 {
+            let initialized: bool =
+                conn.query_row("SELECT EXISTS(SELECT 1 FROM shop)", [], |r| r.get(0))?;
+            if initialized {
+                let mut safety =
+                    Connection::open(root.join(format!("before-v3-{}.sqlite3", id())))?;
+                rusqlite::backup::Backup::new(&conn, &mut safety)?.run_to_completion(
+                    100,
+                    Duration::from_millis(5),
+                    None,
+                )?;
+            }
+            migrate_v3(&conn)?;
+        }
+        let current: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
+        if current == 3 {
+            let initialized: bool =
+                conn.query_row("SELECT EXISTS(SELECT 1 FROM shop)", [], |r| r.get(0))?;
+            if initialized {
+                let mut safety =
+                    Connection::open(root.join(format!("before-v4-{}.sqlite3", id())))?;
+                rusqlite::backup::Backup::new(&conn, &mut safety)?.run_to_completion(
+                    100,
+                    Duration::from_millis(5),
+                    None,
+                )?;
+            }
+            migrate_v4(&conn)?;
+        }
+        let current: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
+        if current == 4 {
+            let initialized: bool =
+                conn.query_row("SELECT EXISTS(SELECT 1 FROM shop)", [], |r| r.get(0))?;
+            if initialized {
+                let mut safety =
+                    Connection::open(root.join(format!("before-v5-{}.sqlite3", id())))?;
+                rusqlite::backup::Backup::new(&conn, &mut safety)?.run_to_completion(
+                    100,
+                    Duration::from_millis(5),
+                    None,
+                )?;
+            }
+            migrate_v5(&conn)?;
         }
         #[cfg(unix)]
         {
@@ -150,12 +195,33 @@ impl Database {
     }
 
     pub fn setup(&mut self, name: &str, owner: &str, password: &str) -> Result<Session> {
+        self.setup_with_opening_cash(
+            name,
+            owner,
+            password,
+            "0",
+            &crate::cashbook::business_date(),
+        )
+    }
+
+    pub fn setup_with_opening_cash(
+        &mut self,
+        name: &str,
+        owner: &str,
+        password: &str,
+        opening_cash: &str,
+        opening_date: &str,
+    ) -> Result<Session> {
         ensure!(
             !self.boot()?.initialized,
             "This shop is already set up. Please sign in."
         );
         let name = text(name, "Shop name", 100)?;
         let owner = text(owner, "Username", 60)?;
+        let cash = crate::cashbook::opening_values(&CashOpeningInput {
+            amount: opening_cash.into(),
+            date: opening_date.into(),
+        })?;
         ensure!(
             password.len() >= 8 && password.len() <= 256,
             "Use a password between 8 and 256 characters."
@@ -170,6 +236,16 @@ impl Database {
             params![name, owner],
         )?;
         tx.execute("INSERT INTO users VALUES (1,?1,?2)", params![owner, hash])?;
+        tx.execute(
+            "INSERT INTO cash_opening VALUES (1,?1,?2,?3)",
+            params![cash, opening_date, now()],
+        )?;
+        audit(
+            &tx,
+            "cash.opening",
+            "1",
+            &format!("{} on {}", format_units(cash, 2), opening_date),
+        )?;
         for (metal, name) in [
             ("gold", "Batiya"),
             ("gold", "Bread"),
@@ -370,26 +446,27 @@ impl Database {
                 .optional()?;
             let (name, metal, active) = item.context("Item type not found.")?;
             ensure!(active, "{name} is archived. Choose an active item type.");
-            let rate: Option<i64> = tx.query_row("SELECT amount FROM rates WHERE metal=?1 AND date=?2 ORDER BY rowid DESC LIMIT 1", params![metal, input.date], |r| r.get(0)).optional()?;
-            let mut calculation = calculate(
-                &line.weight,
-                &line.purity,
-                rate.with_context(|| format!("Set the {metal} rate for {} first.", input.date))?,
-            )?;
+            let rate = match &line.rate {
+                Some(rate) => rate_units(rate)?,
+                None => tx.query_row("SELECT amount FROM rates WHERE metal=?1 AND date=?2 ORDER BY rowid DESC LIMIT 1", params![metal, input.date], |r| r.get::<_,i64>(0)).optional()?.with_context(|| format!("Enter the {metal} rate per fine gram on this bill."))?,
+            };
+            let mut calculation = calculate(&line.weight, &line.purity, rate)?;
             if input.document_type == DocumentType::Temp {
                 let rough = input
                     .rough
                     .as_ref()
                     .context("Temporary receipt details are required.")?;
-                ensure!(
-                    rough.line_amounts.len() == input.lines.len(),
-                    "Enter a cash amount (or zero) for every temporary line."
-                );
-                calculation.value = parse_units(&rough.line_amounts[line_index], 2)?;
-                ensure!(
-                    calculation.value <= 1_000_000_000_000_000,
-                    "Cash amount is too large."
-                );
+                if !rough.cash_pricing {
+                    ensure!(
+                        rough.line_amounts.len() == input.lines.len(),
+                        "Enter a cash amount (or zero) for every temporary line."
+                    );
+                    calculation.value = parse_units(&rough.line_amounts[line_index], 2)?;
+                    ensure!(
+                        calculation.value <= 1_000_000_000_000_000,
+                        "Cash amount is too large."
+                    );
+                }
             }
             total = total
                 .checked_add(calculation.value)
@@ -401,6 +478,13 @@ impl Database {
         total = total
             .checked_add(tax_total)
             .context("Bill total is too large.")?;
+        if let Some(cash) = details
+            .rough
+            .as_ref()
+            .and_then(|r| r.cash_settlement.as_ref())
+        {
+            total = parse_units(&cash.total_cash, 2)?;
+        }
         ensure!(paid <= total, "Payment cannot exceed the bill total.");
         let number = crate::billing::document_number(&tx, &input)?;
         tx.execute("INSERT INTO bills(id,number,kind,date,party_id,total,note,created_at,document_type,tax_total,details) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",params![input.request_id,number,input.kind.as_str(),input.date,input.party_id,total,input.note.trim(),now(),input.document_type.as_str(),tax_total,serde_json::to_string(&details)?])?;
@@ -650,10 +734,54 @@ impl Database {
             bill.lines = self.conn.prepare("SELECT id,item_type_id,item_name,metal,weight,purity,fine,rate,value FROM bill_lines WHERE bill_id=?1 ORDER BY rowid")?.query_map([&bill.id], |r| Ok(BillLine { id: r.get(0)?, item_type_id: r.get(1)?, item_name: r.get(2)?, metal: r.get(3)?, weight: format_units(r.get(4)?, 3), purity: format_units(r.get(5)?, 3), fine_weight: format_units(r.get(6)?, 8), rate: format_units(r.get(7)?, 2), value: format_units(r.get(8)?, 2) }))?.collect::<rusqlite::Result<Vec<_>>>()?;
         }
         let payments = self.conn.prepare("SELECT pay.id,pay.bill_id,b.number,p.name,b.kind,pay.amount,pay.date,pay.mode,pay.reference,pay.reversed FROM payments pay JOIN bills b ON b.id=pay.bill_id JOIN parties p ON p.id=b.party_id ORDER BY pay.rowid DESC")?.query_map([], |r| Ok(Payment { id: r.get(0)?, bill_id: r.get(1)?, bill_number: r.get(2)?, party_name: r.get(3)?, kind: r.get(4)?, amount: format_units(r.get(5)?, 2), date: r.get(6)?, mode: r.get(7)?, reference: r.get(8)?, reversed: r.get(9)? }))?.collect::<rusqlite::Result<Vec<_>>>()?;
-        let stock = self.conn.prepare("SELECT t.id,t.name,t.metal,s.purity,SUM(s.remaining_weight),SUM(s.remaining_weight*s.purity) FROM stock_lots s JOIN item_types t ON t.id=s.item_type_id WHERE s.remaining_weight>0 GROUP BY t.id,s.purity ORDER BY t.metal,t.name,s.purity DESC")?.query_map([], |r| Ok(Stock { item_type_id: r.get(0)?, item_name: r.get(1)?, metal: r.get(2)?, purity: format_units(r.get(3)?, 3), weight: format_units(r.get(4)?, 3), fine_weight: format_units(r.get(5)?, 8) }))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        let mut stock = self.conn.prepare("SELECT t.id,t.name,t.metal,s.purity,SUM(s.remaining_weight),SUM(s.remaining_weight*s.purity) FROM stock_lots s JOIN item_types t ON t.id=s.item_type_id WHERE s.remaining_weight>0 GROUP BY t.id,s.purity ORDER BY t.metal,t.name,s.purity DESC")?.query_map([], |r| Ok(Stock { item_type_id: r.get(0)?, item_name: r.get(1)?, metal: r.get(2)?, purity: format_units(r.get(3)?, 3), weight: format_units(r.get(4)?, 3), fine_weight: format_units(r.get(5)?, 8), sources: Vec::new() }))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        let bill_map: std::collections::HashMap<_, _> =
+            bills.iter().map(|bill| (bill.id.as_str(), bill)).collect();
+        let stock_indices: std::collections::HashMap<_, _> = stock
+            .iter()
+            .enumerate()
+            .map(|(index, item)| ((item.item_type_id.clone(), item.purity.clone()), index))
+            .collect();
+        let mut statement = self.conn.prepare("SELECT s.id,s.item_type_id,s.purity,s.original_weight,s.remaining_weight,s.created_at,COALESCE(bl.bill_id,j.bill_id),s.source_line IS NOT NULL,s.source_jama IS NOT NULL FROM stock_lots s LEFT JOIN bill_lines bl ON bl.id=s.source_line LEFT JOIN jama_lines j ON j.id=s.source_jama WHERE s.remaining_weight>0 ORDER BY s.rowid")?;
+        let mut rows = statement.query([])?;
+        while let Some(row) = rows.next()? {
+            let item_id: String = row.get(1)?;
+            let purity: i64 = row.get(2)?;
+            let remaining: i64 = row.get(4)?;
+            let bill_id: Option<String> = row.get(6)?;
+            let bill = bill_id.as_deref().and_then(|id| bill_map.get(id));
+            let source = StockSource {
+                id: row.get(0)?,
+                source: if row.get::<_, bool>(7)? {
+                    "purchase"
+                } else if row.get::<_, bool>(8)? {
+                    "jama"
+                } else {
+                    "opening"
+                }
+                .into(),
+                bill_number: bill.map(|bill| bill.number.clone()),
+                supplier_invoice_number: bill
+                    .and_then(|bill| bill.details.tax.as_ref())
+                    .map(|tax| tax.supplier_invoice_number.clone())
+                    .unwrap_or_default(),
+                party_name: bill.map(|bill| bill.party_name.clone()).unwrap_or_default(),
+                date: bill.map(|bill| bill.date.clone()),
+                bill_id,
+                created_at: row.get(5)?,
+                original_weight: format_units(row.get(3)?, 3),
+                remaining_weight: format_units(remaining, 3),
+                fine_weight: format_units(remaining * purity, 8),
+            };
+            if let Some(index) = stock_indices.get(&(item_id, format_units(purity, 3))) {
+                stock[*index].sources.push(source);
+            }
+        }
         let backups = self.conn.prepare("SELECT id,created_at,path,kind,encrypted FROM backups ORDER BY rowid DESC LIMIT 100")?.query_map([], |r| Ok(Backup { id: r.get(0)?, created_at: r.get(1)?, path: r.get(2)?, kind: r.get(3)?, encrypted: r.get(4)? }))?.collect::<rusqlite::Result<Vec<_>>>()?;
         Ok(Snapshot {
             shop: self.shop()?,
+            cash_opening: self.cash_opening()?,
+            expenses: self.expenses()?,
             item_types,
             rates,
             parties,
@@ -665,6 +793,10 @@ impl Database {
     }
 
     pub fn local_backup_due(&self) -> Result<bool> {
+        self.local_backup_due_at(Utc::now())
+    }
+
+    fn local_backup_due_at(&self, current: chrono::DateTime<Utc>) -> Result<bool> {
         if !self.boot()?.initialized {
             return Ok(false);
         }
@@ -678,7 +810,7 @@ impl Database {
             .optional()?;
         Ok(match latest {
             Some(value) => chrono::DateTime::parse_from_rfc3339(&value)
-                .map(|time| (Utc::now() - time.with_timezone(&Utc)).num_minutes() >= 60)
+                .map(|time| current - time.with_timezone(&Utc) >= chrono::Duration::hours(3))
                 .unwrap_or(true),
             None => true,
         })
@@ -692,4 +824,87 @@ pub(crate) fn migrate_v2(conn: &Connection) -> Result<()> {
         include_str!("migration_v2.sql")
     ))?;
     Ok(())
+}
+
+/// Version 3 adds cash-settled rough bills. The version guard prevents older
+/// executables from treating their pricing fine grams as a second metal debt.
+pub(crate) fn migrate_v3(conn: &Connection) -> Result<()> {
+    conn.execute_batch("BEGIN IMMEDIATE; PRAGMA user_version=3; COMMIT;")?;
+    Ok(())
+}
+
+pub(crate) fn migrate_v4(conn: &Connection) -> Result<()> {
+    conn.execute_batch(&format!(
+        "BEGIN IMMEDIATE; {} COMMIT;",
+        include_str!("migration_v4.sql")
+    ))?;
+    Ok(())
+}
+
+pub(crate) fn migrate_v5(conn: &Connection) -> Result<()> {
+    conn.execute_batch(&format!(
+        "BEGIN IMMEDIATE; {} COMMIT;",
+        include_str!("migration_v5.sql")
+    ))?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn automatic_local_backup_is_due_at_three_hours_and_not_one_hour() {
+        let root = tempfile::tempdir().unwrap();
+        let mut db = Database::open(root.path()).unwrap();
+        let current = chrono::DateTime::parse_from_rfc3339("2026-11-08T12:00:00Z")
+            .unwrap()
+            .with_timezone(&Utc);
+        assert!(!db.local_backup_due_at(current).unwrap());
+        db.setup("Backup schedule", "owner", "local-password-123")
+            .unwrap();
+        assert!(db.local_backup_due_at(current).unwrap());
+        db.conn
+            .execute(
+                "INSERT INTO backups VALUES ('local',?1,'snapshot.sqlite3','local',0)",
+                [current.to_rfc3339()],
+            )
+            .unwrap();
+        for seconds in [0, 3600, 10799, 10800, 10801] {
+            let created = current - chrono::Duration::seconds(seconds);
+            db.conn
+                .execute(
+                    "UPDATE backups SET created_at=?1 WHERE id='local'",
+                    [created.to_rfc3339()],
+                )
+                .unwrap();
+            assert_eq!(
+                db.local_backup_due_at(current).unwrap(),
+                seconds >= 10800,
+                "elapsed seconds: {seconds}"
+            );
+        }
+        // A later USB export does not postpone the local snapshot schedule.
+        db.conn
+            .execute(
+                "INSERT INTO backups VALUES ('export',?1,'usb.karivo','export',1)",
+                [current.to_rfc3339()],
+            )
+            .unwrap();
+        assert!(db.local_backup_due_at(current).unwrap());
+        db.conn
+            .execute(
+                "UPDATE backups SET created_at='unknown' WHERE id='local'",
+                [],
+            )
+            .unwrap();
+        assert!(db.local_backup_due_at(current).unwrap());
+        db.conn
+            .execute(
+                "UPDATE backups SET created_at=?1 WHERE id='local'",
+                [(current + chrono::Duration::minutes(1)).to_rfc3339()],
+            )
+            .unwrap();
+        assert!(!db.local_backup_due_at(current).unwrap());
+    }
 }

@@ -284,10 +284,10 @@ export function Ledger({
   }
   const notes = (
     <p className="ledger-notes">
-      Positive closing balances: party owes shop. Negative: shop owes party. Closing includes
-      opening balances and all earlier posted entries. Customer and supplier accounts remain
-      separate; this report does not settle or offset them. Cancelled bills and reversed payments
-      are excluded.
+      Positive closing balance: Party se shop ko lena hai. Negative: Shop ko party ko dena hai.
+      Closing balance mein opening balance aur pehle ki sabhi posted entries included hain. Customer
+      aur supplier ke accounts alag-alag rehte hain; yeh report unhe settle ya aapas mein adjust
+      nahi karti. Cancelled bills aur reverse ki gayi payments included nahi hain.
     </p>
   );
   return (

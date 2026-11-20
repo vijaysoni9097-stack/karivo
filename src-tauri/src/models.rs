@@ -172,6 +172,8 @@ pub struct TaxInvoice {
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct RoughInput {
+    #[serde(default)]
+    pub cash_pricing: bool,
     pub badla_percent: String,
     pub line_amounts: Vec<String>,
     pub jama: Vec<LineInput>,
@@ -179,6 +181,8 @@ pub struct RoughInput {
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct RoughSummary {
+    #[serde(default)]
+    pub cash_settlement: Option<CashSettlement>,
     pub metal: String,
     pub badla_percent: String,
     pub badla_fine: String,
@@ -193,6 +197,16 @@ pub struct RoughSummary {
     pub final_cash: String,
     pub final_fine: String,
     pub jama: Vec<BillLine>,
+}
+#[derive(Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct CashSettlement {
+    pub rate: String,
+    pub base_cash: String,
+    pub badla_cash: String,
+    pub jama_cash: String,
+    pub total_cash: String,
+    pub net_fine: String,
 }
 #[derive(Serialize, Deserialize, Clone, Default)]
 #[serde(rename_all = "camelCase", default)]
@@ -256,6 +270,22 @@ pub struct Stock {
     pub purity: String,
     pub weight: String,
     pub fine_weight: String,
+    pub sources: Vec<StockSource>,
+}
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StockSource {
+    pub id: String,
+    pub source: String,
+    pub bill_id: Option<String>,
+    pub bill_number: Option<String>,
+    pub supplier_invoice_number: String,
+    pub party_name: String,
+    pub date: Option<String>,
+    pub created_at: String,
+    pub original_weight: String,
+    pub remaining_weight: String,
+    pub fine_weight: String,
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -270,6 +300,8 @@ pub struct Backup {
 #[serde(rename_all = "camelCase")]
 pub struct Snapshot {
     pub shop: Shop,
+    pub cash_opening: Option<CashOpening>,
+    pub expenses: Vec<Expense>,
     pub item_types: Vec<ItemType>,
     pub rates: Vec<Rate>,
     pub parties: Vec<Party>,
@@ -280,10 +312,51 @@ pub struct Snapshot {
 }
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
+pub struct CashOpening {
+    pub amount: String,
+    pub date: String,
+    pub created_at: String,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CashOpeningInput {
+    pub amount: String,
+    pub date: String,
+}
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Expense {
+    pub id: String,
+    pub date: String,
+    pub category: String,
+    pub amount: String,
+    pub mode: String,
+    pub payee: String,
+    pub note: String,
+    pub created_at: String,
+    pub status: String,
+    pub cancelled_at: Option<String>,
+    pub cancellation_reason: String,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExpenseInput {
+    pub request_id: String,
+    pub date: String,
+    pub category: String,
+    pub amount: String,
+    pub mode: String,
+    pub payee: String,
+    pub note: String,
+}
+#[derive(Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
 pub struct LineInput {
     pub item_type_id: String,
     pub weight: String,
     pub purity: String,
+    #[serde(default)]
+    pub rate: Option<String>,
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]

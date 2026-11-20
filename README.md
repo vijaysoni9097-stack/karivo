@@ -2,19 +2,21 @@
 
 An offline desktop application for buying and selling gold and silver, with a website-style interface. Built with **Tauri 2, React, TypeScript, Rust, and SQLite**.
 
-**Status: v0.3.0 development build.** Local trading, customer details, temporary receipts, genuine GST bills, and offline one-year USB license activation are implemented. Google Drive uploads, Windows verification, and production release preparation remain outstanding.
+**Status: v0.8.0 development build.** Local trading, customer details, temporary receipts, genuine GST bills, and offline one-year USB license activation are implemented. Google Drive uploads, Windows verification, and production release preparation remain outstanding.
 
 ## Confirmed scope
 
 - One computer per shop, with a local database and local login.
 - User-defined gold and silver item types, such as Batiya and Bread.
 - Weight and tunch/purity entry, with automatic fine-weight calculation.
-- One daily rate per gram for each metal; transaction values use fine weight.
+- Enter the agreed rate per fine gram directly on each sale/purchase.
 - Sales, purchases, customer/supplier balances, payments, stock, and printable bills.
-- Hourly Google Drive backups and manual backup to a USB drive.
+- One-time opening cash and a daily cash book showing cash received, cash paid, and closing cash.
+- Shop expenses with suggested/custom categories, date filtering, and automatic cash-book deductions for expenses paid in cash.
+- Automatic local backups every 3 hours, planned Google Drive uploads, and manual backup to a USB drive.
 - Restore from a backup after data loss or computer replacement.
 
-Example: **10 g × 50% purity = 5 g fine**. At a daily rate of **₹6,000 per fine gram**, the metal value is **₹30,000**.
+Example: **10 g × 50% purity = 5 g fine**. At an entered rate of **₹6,000 per fine gram**, the metal value is **₹30,000**.
 
 ## Run the app
 
@@ -27,7 +29,7 @@ npm run desktop
 
 The first desktop launch requires offline license activation. Export the computer's activation request to a pendrive, create its matching one-year license with the owner's Python tool, then import the license from USB. See [offline licensing](docs/LICENSING.md) for the complete owner/customer workflow. Existing installations also require activation when upgrading to this version.
 
-After activation, set up your shop and owner account or sign in to your existing shop, add customers/suppliers, set today's metal rates, then post a purchase or record opening stock before selling.
+After activation, set up your shop and owner account or sign in to your existing shop, add customers/suppliers, then post a purchase or record opening stock before selling. Enter the agreed metal rate directly on each bill; the daily/reference-rate controls have been removed.
 
 To explore the interface in a browser:
 
@@ -43,16 +45,20 @@ Stop the standalone browser server before running `npm run desktop`; the desktop
 
 - Fully offline, installation-bound one-year licenses, activation requests, USB import, renewal, duplicate-import rejection, and read-only access after expiry.
 - First-run setup, local owner login with Argon2 password hashing, and sign-out.
-- Dashboard, daily rate revisions, configurable/archivable item types, and editable customer/supplier name, phone, address, GST details, and opening balances.
-- Multi-line sales/purchases with exact fine-weight pricing and historical rate snapshots.
+- Opening cash during first-run setup, plus a date-selectable Cash book with daily opening/closing cash, actual cash receipts/payments, running balances, and carry-forward. Existing shops enter opening cash once from Cash book. See [cash book](docs/CASH_BOOK.md).
+- Expenses for AC, Fan, Rent, Salaries, Tea, Snacks and custom categories, with amount, date, mode, payee, notes, filtered totals, audited cancellation, and cash-book integration. See [expenses](docs/EXPENSES.md).
+- Dashboard, historical invoice rates, configurable/archivable item types, and editable customer/supplier name, phone, address, GST details, and opening balances.
+- Add a shared customer/supplier by name and mobile directly inside a sale or purchase; save and select it without losing the bill draft. Larger interface text improves readability across forms, tables, and navigation.
+- Multi-line sales/purchases with directly entered rates, exact fine-weight pricing and historical rate snapshots. Gold/silver rate history includes source/date filters, original bill links and a rate-versus-date line chart. See [rate history](docs/RATE_HISTORY.md).
 - Atomic bill posting, matching-purity FIFO stock allocation, and opening stock.
+- Expandable stock source invoices with bill links, receipt party/date, supplier GST invoice references and original/remaining quantities. Purchases, Jama receipts and opening stock remain distinguishable. See [stock invoice sources](docs/STOCK.md).
 - Separate receivable/payable balances, immediate and subsequent partial payments, and party bill ledgers.
 - Date selection on Overview and a combined party ledger with Naam/Jama movements, separate gold/silver/cash columns, carried balances, party/area search, and balance/detail printing. See [reports](docs/REPORTS.md).
-- Separate temporary and genuine GST bill types and financial-year numbering series.
+- Separate temporary and genuine GST bill types and financial-year numbering series. New temporary bills default to automatic fine-weight cash pricing, with gold-purchase Badla added for the customer’s benefit and Jama deducted at the bill date’s rate; metal-account settlement remains available.
 - Posted temporary receipts with Badla, old cash/fine balances, Jama metal, final BAKI, and an 80 mm print layout based on the supplied reference.
 - Genuine GST bills with customer/supplier snapshots, HSN, place of supply, taxable values, CGST/SGST or IGST, and A4 printing.
 - Temporary/legacy cancellation with stock/payment/Jama reversal; consumed stock dependencies must be reversed first. Issued GST bills require the pending credit/debit-note workflow.
-- Hourly local SQLite snapshots while the app is running, with 48-copy retention and recovery from backup history.
+- Local SQLite snapshots every 3 hours while the app is running, with rolling 48-hour (2-day) retention and recovery from backup history.
 - Encrypted portable `.karivo` exports to a chosen folder/USB drive, plus validated restore on an existing or fresh installation.
 - A safety snapshot before restoration, explicit replacement confirmation, and sign-in after restore.
 
@@ -64,7 +70,7 @@ Local snapshots are **unencrypted copies on the same disk**. They cannot protect
 
 Use **Backups & recovery → Export encrypted backup** to save a portable archive. Use **Restore snapshot** in backup history for an existing local snapshot, or **Restore a backup** for a portable archive. Fresh installations offer **Have a backup? Restore your shop** before setup. Restore replaces records rather than merging them and requires typing `RESTORE`.
 
-Google Drive is explicitly marked **not implemented yet**. No cloud upload occurs in this build. Automatic local snapshots run on startup/within a minute after setup and when the last successful local snapshot is at least an hour old; they do not run when the app is closed or the computer is asleep.
+Google Drive is explicitly marked **not implemented yet**. No cloud upload occurs in this build. Automatic local snapshots run on startup/within a minute after setup and when the last successful local snapshot is at least 3 hours old; they do not run when the app is closed or the computer is asleep.
 
 ## Development checks and builds
 
@@ -89,6 +95,8 @@ npm run desktop:build -- --debug --bundles app
 ```
 
 The bundle is created under `src-tauri/target/debug/bundle/macos/Karivo.app`. Signing/notarization and Windows installer verification are separate release steps.
+
+For normal macOS use, install a standalone copy at `/Applications/Karivo.app`; a Desktop shortcut to the project build folder does not install the app in Applications. The current local installation is v0.8.0 at that path, registered with macOS and indexed for app search. The Desktop shortcut points to the installed copy. Future updates must replace the installed copy after quitting Karivo; rebuilding the project bundle alone does not update Applications. Keep the bundle identifier and existing application-data folder to retain shop records and activation.
 
 For isolated manual desktop testing, set `KARIVO_DATA_DIR` to a disposable directory before launching a **debug** build. Release builds ignore this override. Never point it at an unrelated directory: Karivo sets restrictive permissions on its data folder.
 

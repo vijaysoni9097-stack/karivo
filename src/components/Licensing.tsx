@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import type { LicenseStatus } from '../types';
 import { api, isDesktop } from '../lib/api';
-import { Alert, Brand } from './ui';
+import { Alert, Brand, LicenseNotice } from './ui';
 
 export function licenseDate(value: string | null): string {
   return value
@@ -71,7 +71,7 @@ export function LicensePanel({
           <span className="eyebrow">OFFLINE ACTIVATION · ONE COMPUTER</span>
           <h1>
             {active
-              ? 'Your workspace is licensed.'
+              ? 'Karivo is licensed.'
               : status.canRead
                 ? 'Renew your Karivo license.'
                 : 'Activate your Karivo workspace.'}
@@ -205,11 +205,14 @@ export function ActivationScreen(props: Parameters<typeof LicensePanel>[0]) {
         <Brand />
         <span>
           <LockKeyhole size={14} />
-          Secure local workspace
+          Offline activation
         </span>
       </header>
       <LicensePanel {...props} />
-      <footer>Karivo · Gold & silver, thoughtfully managed.</footer>
+      <footer>
+        Karivo · Gold & silver, thoughtfully managed.
+        <LicenseNotice />
+      </footer>
     </main>
   );
 }

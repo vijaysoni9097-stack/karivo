@@ -1,7 +1,9 @@
 pub mod backups;
 pub mod billing;
 pub mod calculations;
+pub mod cashbook;
 pub mod database;
+pub mod expenses;
 pub mod licensing;
 pub mod models;
 

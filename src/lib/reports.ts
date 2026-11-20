@@ -94,6 +94,7 @@ export function ledgerEntries(data: Snapshot, partyId = ''): LedgerEntry[] {
   const entries: LedgerEntry[] = [];
   for (const bill of bills) {
     const rough = bill.details.rough;
+    const cash = rough?.cashSettlement;
     const base = {
       date: bill.date,
       billId: bill.id,
@@ -107,7 +108,9 @@ export function ledgerEntries(data: Snapshot, partyId = ''): LedgerEntry[] {
       id: bill.id,
       type: 'bill',
       description: `${bill.kind === 'sale' ? 'Sale' : 'Purchase'} · ${bill.documentType === 'temp' ? 'Temporary bill' : bill.documentType === 'gst' ? 'GST bill' : 'Bill'} · ${bill.lines.map((l) => l.itemName).join(', ')}`,
-      delta: movement(bill.kind, bill.total, rough?.metal, rough?.itemFine),
+      delta: cash
+        ? movement(bill.kind, cash.baseCash)
+        : movement(bill.kind, bill.total, rough?.metal, rough?.itemFine),
     });
     if (rough && signedUnits(rough.badlaFine, 8) !== 0n)
       entries.push({
@@ -115,7 +118,9 @@ export function ledgerEntries(data: Snapshot, partyId = ''): LedgerEntry[] {
         id: `${bill.id}:badla`,
         type: 'badla',
         description: `Badla ${rough.badlaPercent}% · ${rough.metal}`,
-        delta: movement(bill.kind, '0', rough.metal, rough.badlaFine),
+        delta: cash
+          ? movement(bill.kind, cash.badlaCash)
+          : movement(bill.kind, '0', rough.metal, rough.badlaFine),
       });
     if (rough && signedUnits(rough.jamaFine, 8) !== 0n)
       entries.push({
@@ -123,12 +128,9 @@ export function ledgerEntries(data: Snapshot, partyId = ''): LedgerEntry[] {
         id: `${bill.id}:jama`,
         type: 'jama',
         description: `Jama · ${rough.jama.map((l) => l.itemName).join(', ')}`,
-        delta: movement(
-          bill.kind,
-          '0',
-          rough.metal,
-          formatUnits(-signedUnits(rough.jamaFine, 8), 8),
-        ),
+        delta: cash
+          ? movement(bill.kind, formatUnits(-parseUnits(cash.jamaCash, 2), 2, false))
+          : movement(bill.kind, '0', rough.metal, formatUnits(-signedUnits(rough.jamaFine, 8), 8)),
       });
   }
   for (const payment of [...data.payments].reverse()) {

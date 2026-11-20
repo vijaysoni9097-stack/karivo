@@ -47,6 +47,7 @@ impl ShopFixture {
                 item_type_id: self.item.clone(),
                 weight: weight.into(),
                 purity: "50".into(),
+                rate: None,
             }],
             payment: payment.into(),
             payment_mode: "cash".into(),
@@ -98,6 +99,7 @@ fn insufficient_stock_rolls_back_all_lines_and_the_immediate_payment() {
         item_type_id: shop.item.clone(),
         weight: "100".into(),
         purity: "50".into(),
+        rate: None,
     });
     assert!(shop.db.post_bill(&shop.token, input).is_err());
     let snapshot = shop.db.snapshot(&shop.token).unwrap();
@@ -343,6 +345,14 @@ fn gst_invoices_split_tax_snapshot_contacts_and_use_separate_series() {
     let input = gst_input(&shop, BillKind::Sale, "4", "09");
     let sale = shop.db.post_bill(&shop.token, input).unwrap();
     let snapshot = shop.db.snapshot(&shop.token).unwrap();
+    assert_eq!(
+        snapshot.stock[0].sources[0].bill_id.as_deref(),
+        Some(purchase.as_str())
+    );
+    assert_eq!(
+        snapshot.stock[0].sources[0].supplier_invoice_number,
+        "SUP-1001"
+    );
     let bill = snapshot.bills.iter().find(|b| b.id == sale).unwrap();
     assert_eq!(bill.number, "GS2627-00001");
     assert_eq!(bill.total, "12360.00");
@@ -462,6 +472,7 @@ fn temporary_receipt_carries_signed_balances_badla_and_jama_and_reverses_stock()
                 item_type_id: bread.clone(),
                 weight: "100".into(),
                 purity: "100".into(),
+                rate: None,
             },
             "Opening pure bread stock",
         )
@@ -470,12 +481,14 @@ fn temporary_receipt_carries_signed_balances_badla_and_jama_and_reverses_stock()
     input.lines[0].purity = "100".into();
     input.document_type = DocumentType::Temp;
     input.rough = Some(RoughInput {
+        cash_pricing: false,
         badla_percent: "0.300".into(),
         line_amounts: vec!["0".into()],
         jama: vec![LineInput {
             item_type_id: bread,
             weight: "74.920".into(),
             purity: "100".into(),
+            rate: None,
         }],
     });
     let bill_id = shop.db.post_bill(&shop.token, input).unwrap();
@@ -522,12 +535,14 @@ fn jama_shortage_rolls_back_temporary_purchase_and_account_changes() {
     let mut input = shop.input(BillKind::Purchase, "10", "0");
     input.document_type = DocumentType::Temp;
     input.rough = Some(RoughInput {
+        cash_pricing: false,
         badla_percent: "0.3".into(),
         line_amounts: vec!["0".into()],
         jama: vec![LineInput {
             item_type_id: bread,
             weight: "1".into(),
             purity: "100".into(),
+            rate: None,
         }],
     });
     assert!(shop.db.post_bill(&shop.token, input).is_err());
@@ -585,12 +600,14 @@ fn jama_received_on_a_sale_is_stock_and_cannot_be_reversed_after_consumption() {
     let mut input = shop.input(BillKind::Sale, "4", "0");
     input.document_type = DocumentType::Temp;
     input.rough = Some(RoughInput {
+        cash_pricing: false,
         badla_percent: "0".into(),
         line_amounts: vec!["0".into()],
         jama: vec![LineInput {
             item_type_id: bread.clone(),
             weight: "2".into(),
             purity: "100".into(),
+            rate: None,
         }],
     });
     let receipt = shop.db.post_bill(&shop.token, input).unwrap();
@@ -598,6 +615,19 @@ fn jama_received_on_a_sale_is_stock_and_cannot_be_reversed_after_consumption() {
     input.lines[0].item_type_id = bread;
     input.lines[0].purity = "100".into();
     let later = shop.db.post_bill(&shop.token, input).unwrap();
+    let received = shop.db.snapshot(&shop.token).unwrap();
+    let jama_stock = received
+        .stock
+        .iter()
+        .find(|stock| stock.item_name == "Bread")
+        .unwrap();
+    assert_eq!(jama_stock.sources[0].source, "jama");
+    assert_eq!(
+        jama_stock.sources[0].bill_id.as_deref(),
+        Some(receipt.as_str())
+    );
+    assert_eq!(jama_stock.sources[0].original_weight, "2");
+    assert_eq!(jama_stock.sources[0].remaining_weight, "1");
     assert!(shop
         .db
         .void_bill(&shop.token, &receipt, "Incorrect receipt")
@@ -692,12 +722,14 @@ fn backdated_sale_cannot_consume_metal_received_as_jama_in_the_future() {
     input.date = "2026-11-05".into();
     input.document_type = DocumentType::Temp;
     input.rough = Some(RoughInput {
+        cash_pricing: false,
         badla_percent: "0".into(),
         line_amounts: vec!["0".into()],
         jama: vec![LineInput {
             item_type_id: bread.clone(),
             weight: "2".into(),
             purity: "100".into(),
+            rate: None,
         }],
     });
     shop.db.post_bill(&shop.token, input).unwrap();
@@ -706,4 +738,482 @@ fn backdated_sale_cannot_consume_metal_received_as_jama_in_the_future() {
     input.lines[0].purity = "100".into();
     assert!(shop.db.post_bill(&shop.token, input).is_err());
     assert_eq!(shop.db.snapshot(&shop.token).unwrap().bills.len(), 2);
+}
+
+#[test]
+fn cash_priced_temporary_bill_uses_fine_weight_and_ignores_submitted_manual_amounts() {
+    let mut shop = ShopFixture::new();
+    let mut input = shop.input(BillKind::Purchase, "10", "30000");
+    input.document_type = DocumentType::Temp;
+    input.rough = Some(RoughInput {
+        cash_pricing: true,
+        badla_percent: "0".into(),
+        line_amounts: vec!["1".into()],
+        jama: vec![],
+    });
+    let id = shop.db.post_bill(&shop.token, input).unwrap();
+    let snapshot = shop.db.snapshot(&shop.token).unwrap();
+    let bill = &snapshot.bills[0];
+    assert_eq!(bill.total, "30000.00");
+    assert_eq!(bill.lines[0].value, "30000.00");
+    assert_eq!(bill.paid, "30000.00");
+    assert_eq!(snapshot.parties[0].balances.purchase_cash, "0.00");
+    assert_eq!(snapshot.parties[0].balances.purchase_gold, "0");
+    assert_eq!(snapshot.stock[0].fine_weight, "5");
+    assert_eq!(
+        bill.details
+            .rough
+            .as_ref()
+            .unwrap()
+            .cash_settlement
+            .as_ref()
+            .unwrap()
+            .net_fine,
+        "5"
+    );
+    shop.db
+        .save_rate(&shop.token, Metal::Gold, "2026-11-04", "7000")
+        .unwrap();
+    assert_eq!(
+        shop.db.snapshot(&shop.token).unwrap().bills[0].total,
+        "30000.00"
+    );
+    shop.db.void_bill(&shop.token, &id, "Correction").unwrap();
+    let snapshot = shop.db.snapshot(&shop.token).unwrap();
+    assert!(snapshot.stock.is_empty());
+    assert_eq!(snapshot.parties[0].balances.purchase_cash, "0.00");
+}
+
+#[test]
+fn cash_priced_badla_jama_balances_reversals_and_encrypted_restore_reconcile() {
+    let mut shop = ShopFixture::new();
+    shop.db
+        .add_opening_stock(
+            &shop.token,
+            LineInput {
+                item_type_id: shop.item.clone(),
+                weight: "2".into(),
+                purity: "100".into(),
+                rate: None,
+            },
+            "Jama stock",
+        )
+        .unwrap();
+    let mut input = shop.input(BillKind::Purchase, "10", "1000");
+    input.document_type = DocumentType::Temp;
+    input.rough = Some(RoughInput {
+        cash_pricing: true,
+        badla_percent: "10".into(),
+        line_amounts: vec![],
+        jama: vec![LineInput {
+            item_type_id: shop.item.clone(),
+            weight: "1".into(),
+            purity: "100".into(),
+            rate: None,
+        }],
+    });
+    let id = shop.db.post_bill(&shop.token, input).unwrap();
+    let snapshot = shop.db.snapshot(&shop.token).unwrap();
+    let bill = &snapshot.bills[0];
+    let rough = bill.details.rough.as_ref().unwrap();
+    let cash = rough.cash_settlement.as_ref().unwrap();
+    assert_eq!(cash.base_cash, "30000.00");
+    assert_eq!(cash.badla_cash, "3000.00");
+    assert_eq!(cash.jama_cash, "6000.00");
+    assert_eq!(cash.net_fine, "4.5");
+    assert_eq!(bill.total, "27000.00");
+    assert_eq!(rough.final_cash, "26000.00");
+    assert_eq!(rough.final_fine, "0");
+    assert_eq!(snapshot.parties[0].balances.purchase_cash, "26000.00");
+    assert_eq!(snapshot.parties[0].balances.purchase_gold, "0");
+    assert_eq!(rough.jama[0].value, "6000.00");
+    let archive = shop._directory.path().join("cash-settlement.karivo");
+    shop.db
+        .export_backup(&shop.token, &archive, "portable archive recovery")
+        .unwrap();
+    let restored_root = shop._directory.path().join("restored-cash");
+    let mut restored = Database::open(&restored_root).unwrap();
+    restored
+        .restore_backup(None, &archive, "portable archive recovery", "RESTORE")
+        .unwrap();
+    let session = restored.login("owner", "local-password-123").unwrap();
+    let restored_snapshot = restored.snapshot(&session.token).unwrap();
+    assert_eq!(restored_snapshot.bills[0].total, "27000.00");
+    assert_eq!(
+        restored_snapshot.parties[0].balances.purchase_cash,
+        "26000.00"
+    );
+    assert_eq!(restored_snapshot.parties[0].balances.purchase_gold, "0");
+    shop.db.void_bill(&shop.token, &id, "Correction").unwrap();
+    let snapshot = shop.db.snapshot(&shop.token).unwrap();
+    assert_eq!(snapshot.parties[0].balances.purchase_cash, "0.00");
+    assert_eq!(snapshot.stock.len(), 1);
+    assert_eq!(snapshot.stock[0].weight, "2");
+}
+
+#[test]
+fn cash_priced_temporary_sale_and_excess_jama_rejection_are_atomic() {
+    let mut shop = ShopFixture::new();
+    shop.db
+        .save_party(
+            &shop.token,
+            PartyInput {
+                id: Some(shop.party.clone()),
+                name: "Trading Partner".into(),
+                phone: "12345".into(),
+                address: "".into(),
+                gstin: "".into(),
+                state_code: "".into(),
+                opening: OpeningBalances {
+                    sale_cash: "123".into(),
+                    sale_gold: "2".into(),
+                    ..OpeningBalances::default()
+                },
+            },
+        )
+        .unwrap();
+    shop.db
+        .add_opening_stock(
+            &shop.token,
+            LineInput {
+                item_type_id: shop.item.clone(),
+                weight: "10".into(),
+                purity: "50".into(),
+                rate: None,
+            },
+            "Opening stock",
+        )
+        .unwrap();
+    let mut input = shop.input(BillKind::Sale, "10", "0");
+    input.document_type = DocumentType::Temp;
+    input.rough = Some(RoughInput {
+        cash_pricing: true,
+        badla_percent: "0".into(),
+        line_amounts: vec![],
+        jama: vec![],
+    });
+    shop.db.post_bill(&shop.token, input).unwrap();
+    let snapshot = shop.db.snapshot(&shop.token).unwrap();
+    assert_eq!(snapshot.bills[0].total, "30000.00");
+    assert_eq!(snapshot.parties[0].balances.sale_cash, "30123.00");
+    assert_eq!(snapshot.parties[0].balances.sale_gold, "2");
+    assert_eq!(
+        snapshot.bills[0].details.rough.as_ref().unwrap().final_fine,
+        "2"
+    );
+    let mut invalid = shop.input(BillKind::Purchase, "1", "0");
+    invalid.document_type = DocumentType::Temp;
+    invalid.rough = Some(RoughInput {
+        cash_pricing: true,
+        badla_percent: "0".into(),
+        line_amounts: vec![],
+        jama: vec![LineInput {
+            item_type_id: shop.item.clone(),
+            weight: "2".into(),
+            purity: "100".into(),
+            rate: None,
+        }],
+    });
+    assert!(shop
+        .db
+        .post_bill(&shop.token, invalid)
+        .unwrap_err()
+        .to_string()
+        .contains("Jama exceeds"));
+    let snapshot = shop.db.snapshot(&shop.token).unwrap();
+    assert_eq!(snapshot.bills.len(), 1);
+    assert!(snapshot.stock.is_empty());
+    assert_eq!(snapshot.parties[0].balances.purchase_cash, "0.00");
+}
+
+#[test]
+fn badla_rejects_silver_and_gold_sales_without_posting_stock_accounts_or_payments() {
+    for (metal, kind) in [
+        ("gold", BillKind::Sale),
+        ("silver", BillKind::Purchase),
+        ("silver", BillKind::Sale),
+    ] {
+        for cash_pricing in [true, false] {
+            let mut shop = ShopFixture::new();
+            shop.db
+                .save_rate(&shop.token, Metal::Silver, "2026-11-04", "100")
+                .unwrap();
+            let item = shop
+                .db
+                .snapshot(&shop.token)
+                .unwrap()
+                .item_types
+                .into_iter()
+                .find(|item| item.metal == metal)
+                .unwrap()
+                .id;
+            shop.db
+                .add_opening_stock(
+                    &shop.token,
+                    LineInput {
+                        item_type_id: item.clone(),
+                        weight: "10".into(),
+                        purity: "50".into(),
+                        rate: None,
+                    },
+                    "Opening stock",
+                )
+                .unwrap();
+            let before = serde_json::to_value(shop.db.snapshot(&shop.token).unwrap()).unwrap();
+            let make_input = |percent: &str| {
+                let mut input = shop.input(kind, "10", "10");
+                input.document_type = DocumentType::Temp;
+                input.lines[0].item_type_id = item.clone();
+                input.rough = Some(RoughInput {
+                    cash_pricing,
+                    badla_percent: percent.into(),
+                    line_amounts: vec!["100".into()],
+                    jama: vec![],
+                });
+                input
+            };
+            let invalid = make_input("0.3");
+            let valid = make_input("0");
+            assert!(shop
+                .db
+                .post_bill(&shop.token, invalid)
+                .unwrap_err()
+                .to_string()
+                .contains("only when the shop buys gold"));
+            assert_eq!(
+                serde_json::to_value(shop.db.snapshot(&shop.token).unwrap()).unwrap(),
+                before
+            );
+            shop.db.post_bill(&shop.token, valid).unwrap();
+            let snapshot = shop.db.snapshot(&shop.token).unwrap();
+            assert_eq!(snapshot.bills.len(), 1);
+            assert_eq!(snapshot.payments.len(), 1);
+            let rough = snapshot.bills[0].details.rough.as_ref().unwrap();
+            assert_eq!(rough.badla_fine, "0");
+            assert_eq!(rough.new_fine, "5");
+        }
+    }
+}
+
+#[test]
+fn entered_rates_work_without_daily_defaults_and_survive_encrypted_restore() {
+    let root = tempdir().unwrap();
+    let mut db = Database::open(&root.path().join("shop")).unwrap();
+    let session = db
+        .setup("Inline rates", "owner", "local-password-123")
+        .unwrap();
+    db.add_party(&session.token, "Trader", "12345").unwrap();
+    let snapshot = db.snapshot(&session.token).unwrap();
+    let party = snapshot.parties[0].id.clone();
+    assert!(snapshot.rates.is_empty());
+    for (metal, buy_rate, sell_rate, total) in [
+        ("gold", "6000", "6100", "30090.00"),
+        ("silver", "100", "110", "500.00"),
+    ] {
+        let item = snapshot
+            .item_types
+            .iter()
+            .find(|item| item.metal == metal)
+            .unwrap()
+            .id
+            .clone();
+        let make_input = |kind: &str, rate: &str, weight: &str| {
+            serde_json::from_value::<BillInput>(serde_json::json!({
+            "requestId":Uuid::new_v4().to_string(),"kind":kind,"documentType":"temp","date":"2026-11-04","partyId":party,
+            "lines":[{"itemTypeId":item,"weight":weight,"purity":"50","rate":rate}],"payment":"0","paymentMode":"cash","note":"",
+            "rough":{"cashPricing":true,"badlaPercent":if metal=="gold" && kind=="purchase" {"0.3"} else {"0"},"lineAmounts":[],"jama":[]}
+        })).unwrap()
+        };
+        let purchase = db
+            .post_bill(&session.token, make_input("purchase", buy_rate, "10"))
+            .unwrap();
+        db.post_bill(&session.token, make_input("sale", sell_rate, "1"))
+            .unwrap();
+        let snapshot = db.snapshot(&session.token).unwrap();
+        let bill = snapshot
+            .bills
+            .iter()
+            .find(|bill| bill.id == purchase)
+            .unwrap();
+        assert_eq!(bill.total, total);
+        assert_eq!(bill.lines[0].rate, format!("{buy_rate}.00"));
+        assert!(snapshot.rates.is_empty());
+    }
+    db.save_rate(&session.token, Metal::Gold, "2026-11-04", "9999")
+        .unwrap();
+    let before = db.snapshot(&session.token).unwrap();
+    assert!(before
+        .bills
+        .iter()
+        .all(|bill| bill.lines[0].rate != "9999.00"));
+    let archive = root.path().join("inline-rates.karivo");
+    db.export_backup(&session.token, &archive, "inline rate recovery passphrase")
+        .unwrap();
+    let mut restored = Database::open(&root.path().join("restored")).unwrap();
+    restored
+        .restore_backup(None, &archive, "inline rate recovery passphrase", "RESTORE")
+        .unwrap();
+    let session = restored.login("owner", "local-password-123").unwrap();
+    let after = restored.snapshot(&session.token).unwrap();
+    assert_eq!(
+        serde_json::to_value(before.bills).unwrap(),
+        serde_json::to_value(after.bills).unwrap()
+    );
+}
+
+#[test]
+fn invalid_entered_rates_never_fall_back_to_reference_rates_or_post_partial_records() {
+    let mut shop = ShopFixture::new();
+    let before = serde_json::to_value(shop.db.snapshot(&shop.token).unwrap()).unwrap();
+    for rate in ["", "0", "-1", "1.001", "NaN", "10000000.01"] {
+        let mut input = shop.input(BillKind::Purchase, "10", "1");
+        input.lines[0].rate = Some(rate.into());
+        assert!(
+            shop.db.post_bill(&shop.token, input).is_err(),
+            "Accepted {rate}"
+        );
+        assert_eq!(
+            serde_json::to_value(shop.db.snapshot(&shop.token).unwrap()).unwrap(),
+            before
+        );
+    }
+    let mut input = shop.input(BillKind::Purchase, "10", "0");
+    input.lines[0].rate = Some("6250.50".into());
+    shop.db.post_bill(&shop.token, input).unwrap();
+    assert_eq!(
+        shop.db.snapshot(&shop.token).unwrap().bills[0].total,
+        "31252.50"
+    );
+}
+
+#[test]
+fn gst_bills_use_the_entered_rate_instead_of_the_optional_reference_rate() {
+    let mut shop = ShopFixture::new();
+    profile(&mut shop, OpeningBalances::default());
+    let mut input = gst_input(&shop, BillKind::Purchase, "10", "09");
+    input.lines[0].rate = Some("7000".into());
+    shop.db.post_bill(&shop.token, input).unwrap();
+    let snapshot = shop.db.snapshot(&shop.token).unwrap();
+    let bill = &snapshot.bills[0];
+    assert_eq!(bill.lines[0].rate, "7000.00");
+    assert_eq!(bill.lines[0].value, "35000.00");
+    assert_eq!(bill.total, "36050.00");
+}
+
+#[test]
+fn stock_source_invoices_follow_remaining_fifo_lots_and_survive_restore() {
+    let mut shop = ShopFixture::new();
+    let first = shop.purchase();
+    let second = shop.purchase();
+    shop.db
+        .add_opening_stock(
+            &shop.token,
+            LineInput {
+                item_type_id: shop.item.clone(),
+                weight: "2".into(),
+                purity: "50".into(),
+                rate: None,
+            },
+            "Opening stock",
+        )
+        .unwrap();
+    let before = shop.db.snapshot(&shop.token).unwrap();
+    assert_eq!(before.stock[0].sources.len(), 3);
+    let input = shop.input(BillKind::Sale, "12", "0");
+    let sale = shop.db.post_bill(&shop.token, input).unwrap();
+    let snapshot = shop.db.snapshot(&shop.token).unwrap();
+    let stock = &snapshot.stock[0];
+    assert_eq!(stock.weight, "10");
+    assert_eq!(stock.fine_weight, "5");
+    assert_eq!(stock.sources.len(), 2);
+    assert!(stock
+        .sources
+        .iter()
+        .all(|source| source.bill_id.as_deref() != Some(first.as_str())));
+    let source = &stock.sources[0];
+    assert_eq!(source.source, "purchase");
+    assert_eq!(source.bill_id.as_deref(), Some(second.as_str()));
+    assert_eq!(
+        source.bill_number.as_deref(),
+        Some(
+            snapshot
+                .bills
+                .iter()
+                .find(|bill| bill.id == second)
+                .unwrap()
+                .number
+                .as_str()
+        )
+    );
+    assert_eq!(source.original_weight, "10");
+    assert_eq!(source.remaining_weight, "8");
+    assert_eq!(source.fine_weight, "4");
+    assert_eq!(source.party_name, "Trading Partner");
+    assert_eq!(source.date.as_deref(), Some("2026-11-04"));
+    assert_eq!(stock.sources[1].source, "opening");
+    assert!(stock.sources[1].bill_id.is_none());
+    assert!(stock.sources[1].bill_number.is_none());
+    let archive = shop._directory.path().join("stock-sources.karivo");
+    shop.db
+        .export_backup(&shop.token, &archive, "stock source recovery passphrase")
+        .unwrap();
+    let mut restored = Database::open(&shop._directory.path().join("restored-sources")).unwrap();
+    restored
+        .restore_backup(
+            None,
+            &archive,
+            "stock source recovery passphrase",
+            "RESTORE",
+        )
+        .unwrap();
+    let session = restored.login("owner", "local-password-123").unwrap();
+    assert_eq!(
+        serde_json::to_value(snapshot.stock).unwrap(),
+        serde_json::to_value(restored.snapshot(&session.token).unwrap().stock).unwrap()
+    );
+    shop.db
+        .void_bill(&shop.token, &sale, "Return sale")
+        .unwrap();
+    let snapshot = shop.db.snapshot(&shop.token).unwrap();
+    assert_eq!(snapshot.stock[0].weight, "22");
+    assert_eq!(snapshot.stock[0].sources.len(), 3);
+}
+
+#[test]
+fn version_two_database_upgrade_preserves_records_and_creates_a_version_two_safety_copy() {
+    let directory = tempdir().unwrap();
+    let mut db = Database::open(directory.path()).unwrap();
+    db.setup("Existing shop", "owner", "local-password-123")
+        .unwrap();
+    drop(db);
+    let connection = rusqlite::Connection::open(directory.path().join("karivo.sqlite3")).unwrap();
+    connection.execute("DROP TABLE expenses", []).unwrap();
+    connection.execute("DROP TABLE cash_opening", []).unwrap();
+    connection.pragma_update(None, "user_version", 2).unwrap();
+    drop(connection);
+    let db = Database::open(directory.path()).unwrap();
+    assert_eq!(
+        db.boot().unwrap().shop_name.as_deref(),
+        Some("Existing shop")
+    );
+    let path = std::fs::read_dir(directory.path())
+        .unwrap()
+        .filter_map(Result::ok)
+        .find(|e| e.file_name().to_string_lossy().starts_with("before-v3-"))
+        .unwrap()
+        .path();
+    let safety = rusqlite::Connection::open(path).unwrap();
+    assert_eq!(
+        safety
+            .pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))
+            .unwrap(),
+        2
+    );
+    let current = rusqlite::Connection::open(directory.path().join("karivo.sqlite3")).unwrap();
+    assert_eq!(
+        current
+            .pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))
+            .unwrap(),
+        5
+    );
 }

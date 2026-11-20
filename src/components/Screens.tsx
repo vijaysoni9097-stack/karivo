@@ -3,8 +3,6 @@ import {
   ArrowDownLeft,
   ArrowUpRight,
   ArrowRight,
-  CalendarDays,
-  Check,
   Clock3,
   Cloud,
   Database,
@@ -12,10 +10,11 @@ import {
   HardDrive,
   History,
   Layers3,
+  Pencil,
   Plus,
   RefreshCw,
+  Search,
   ShieldCheck,
-  SlidersHorizontal,
   Users,
   Wallet,
 } from 'lucide-react';
@@ -30,6 +29,7 @@ import {
 } from '../lib/calculations';
 import { BillTable, Empty, MetalMark } from './ui';
 import { DateRangeFilter } from './DateRangeFilter';
+import { matchesTransactionSearch } from '../lib/transaction_search';
 import {
   datePreset,
   dateRangeError,
@@ -42,6 +42,8 @@ export type Route =
   | 'overview'
   | 'transactions'
   | 'ledger'
+  | 'cashbook'
+  | 'expenses'
   | 'parties'
   | 'stock'
   | 'payments'
@@ -53,7 +55,6 @@ export type Route =
 export type Modal =
   | 'sale'
   | 'purchase'
-  | 'rate'
   | 'party'
   | 'type'
   | 'stock'
@@ -72,51 +73,11 @@ export interface ScreenProps {
   viewLedger?: (partyId: string) => void;
 }
 
-export function RateCards({
-  data,
-  open,
-  date = businessDate(),
-}: Pick<ScreenProps, 'data' | 'open'> & { date?: string }) {
-  return (
-    <div className="rate-grid">
-      {(['gold', 'silver'] as Metal[]).map((metal) => {
-        const rate = data.rates.find((r) => r.metal === metal && r.date === date);
-        return (
-          <div className={`rate-card ${metal}`} key={metal}>
-            <MetalMark metal={metal} />
-            <div className="rate-card-title">
-              <strong>{metal === 'gold' ? 'Gold' : 'Silver'}</strong>
-              <span>100% fine · per gram</span>
-            </div>
-            <div className="rate-card-value">
-              {rate ? (
-                <>
-                  <strong>{money(rate.amount, data.shop.currency)}</strong>
-                  <span>
-                    <Check size={12} />{' '}
-                    {date === businessDate() ? "Today's rate" : displayDate(date)}
-                  </span>
-                </>
-              ) : (
-                <button className="text-button" onClick={() => open('rate')}>
-                  {date === businessDate() ? "Set today's rate" : 'Rate not recorded'}{' '}
-                  <ArrowRight size={14} />
-                </button>
-              )}
-            </div>
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
 export function Overview({ data, open, navigate }: ScreenProps) {
   const [range, setRange] = useState<DateRange>(() => datePreset('today'));
   const error = dateRangeError(range);
   const report = error ? null : overviewReport(data, range);
   const posted = report?.posted ?? [];
-  const rateDate = range.to || businessDate();
   const asOf = range.to ? displayDate(range.to) : 'all posted dates';
   const stats = [
     {
@@ -172,18 +133,6 @@ export function Overview({ data, open, navigate }: ScreenProps) {
       <DateRangeFilter id="overview" value={range} onChange={setRange} />
       {!error && (
         <>
-          <div className="section-label">
-            <div>
-              <span className="live-dot" />
-              <h2>{rateDate === businessDate() ? "Today's metal rates" : 'Metal rates'}</h2>
-              <span className="subtle">{displayDate(rateDate)}</span>
-            </div>
-            <button className="text-button" onClick={() => open('rate')}>
-              <SlidersHorizontal size={14} />
-              Manage rates
-            </button>
-          </div>
-          <RateCards data={data} open={open} date={rateDate} />
           <div className="stats-grid">
             {stats.map((stat) => (
               <article className="stat-card" key={stat.label}>
@@ -275,7 +224,7 @@ export function Overview({ data, open, navigate }: ScreenProps) {
               <div className="note-icon">
                 <ShieldCheck size={25} strokeWidth={1.5} />
               </div>
-              <span className="eyebrow">YOUR WORKSPACE, YOUR RECORDS</span>
+              <span className="eyebrow">YOUR RECORDS</span>
               <h2>Local by design.</h2>
               <p>
                 Your records stay on this computer. Keep a separate backup to protect them if the
@@ -351,26 +300,30 @@ function TradingOverview({ data, range }: { data: Snapshot; range: DateRange }) 
   );
 }
 
-export function Transactions({ data, open, search }: ScreenProps & { search: string }) {
+export function Transactions({
+  data,
+  open,
+  search,
+  onSearchChange,
+}: ScreenProps & { search: string; onSearchChange: (value: string) => void }) {
   const [filter, setFilter] = useState('all');
   const [documentType, setDocumentType] = useState('all');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
+  const parties = new Map(data.parties.map((p) => [p.id, p]));
   const bills = data.bills.filter(
     (b) =>
       (filter === 'all' || b.kind === filter) &&
       (documentType === 'all' || b.documentType === documentType) &&
       (!from || b.date >= from) &&
       (!to || b.date <= to) &&
-      `${b.partyName} ${b.number} ${b.lines.map((l) => l.itemName).join(' ')}`
-        .toLowerCase()
-        .includes(search.toLowerCase()),
+      matchesTransactionSearch(b, parties.get(b.partyId), search),
   );
   return (
     <>
       <PageHeading
         title="Transactions"
-        description="A complete record of your sales and purchases."
+        description="Find sales and purchases by customer/supplier name or mobile number."
         actions={
           <>
             <button className="button" onClick={() => open('purchase')}>
@@ -385,6 +338,18 @@ export function Transactions({ data, open, search }: ScreenProps & { search: str
         }
       />
       <section className="panel">
+        <div className="transaction-search-bar">
+          <label>
+            <Search size={17} aria-hidden="true" />
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => onSearchChange(e.target.value)}
+              placeholder="Name, mobile, bill no. or item…"
+              aria-label="Search transactions by name or mobile"
+            />
+          </label>
+        </div>
         <div className="table-toolbar">
           <div className="tabs">
             {['all', 'sale', 'purchase'].map((tab) => (
@@ -436,7 +401,6 @@ export function PageHeading({
   return (
     <div className="page-heading inner-heading">
       <div>
-        <div className="eyebrow">YOUR WORKSPACE</div>
         <h1>{title}</h1>
         <p>{description}</p>
       </div>
@@ -490,12 +454,23 @@ export function Parties({ data, open, viewLedger }: ScreenProps) {
                   .map((p) => (
                     <tr key={p.id}>
                       <td>
-                        <button
-                          className="table-link"
-                          onClick={() => setSelected(selected === p.id ? '' : p.id)}
-                        >
-                          {p.name}
-                        </button>
+                        <div className="party-name-actions">
+                          <button
+                            className="table-link"
+                            onClick={() => setSelected(selected === p.id ? '' : p.id)}
+                          >
+                            {p.name}
+                          </button>
+                          <button
+                            type="button"
+                            className="button party-edit-button"
+                            aria-label={`Edit ${p.name}`}
+                            onClick={() => open({ editPartyId: p.id })}
+                          >
+                            <Pencil size={14} />
+                            Edit
+                          </button>
+                        </div>
                         <small className="cell-sub">Customer / supplier</small>
                       </td>
                       <td>
@@ -507,10 +482,6 @@ export function Parties({ data, open, viewLedger }: ScreenProps) {
                       <td className="numeric money-cell">{money(p.receivable)}</td>
                       <td className="numeric money-cell">{money(p.payable)}</td>
                       <td>
-                        <button className="text-button" onClick={() => open({ editPartyId: p.id })}>
-                          Edit details
-                        </button>
-                        <span> · </span>
                         <button
                           className="text-button"
                           onClick={() => (viewLedger ? viewLedger(p.id) : setSelected(p.id))}
@@ -646,6 +617,7 @@ export function StockScreen({ data, open }: ScreenProps) {
                   <th className="numeric">Tunch</th>
                   <th className="numeric">Entered weight</th>
                   <th className="numeric">Fine weight</th>
+                  <th>Source invoice / receipt</th>
                   <th>Status</th>
                 </tr>
               </thead>
@@ -665,6 +637,52 @@ export function StockScreen({ data, open }: ScreenProps) {
                       <td className="numeric">{grams(s.weight)} g</td>
                       <td className="numeric money-cell">{grams(s.fineWeight)} g</td>
                       <td>
+                        <details className="stock-invoice-sources">
+                          <summary>View sources ({s.sources.length})</summary>
+                          {s.sources.map((source) => (
+                            <div className="stock-source" key={source.id}>
+                              <div className="stock-source-heading">
+                                <strong>
+                                  {source.source === 'purchase'
+                                    ? 'Purchase'
+                                    : source.source === 'jama'
+                                      ? 'Received metal (Jama)'
+                                      : 'Opening stock'}
+                                </strong>
+                                <time>
+                                  {displayDate(
+                                    source.date ?? businessDate(new Date(source.createdAt)),
+                                  )}
+                                </time>
+                              </div>
+                              {source.billId ? (
+                                <button
+                                  className="table-link"
+                                  onClick={() => open({ billId: source.billId! })}
+                                >
+                                  {source.billNumber}
+                                </button>
+                              ) : (
+                                <span className="subtle">No invoice · opening stock</span>
+                              )}
+                              {source.supplierInvoiceNumber && (
+                                <small className="cell-sub">
+                                  Supplier invoice: {source.supplierInvoiceNumber}
+                                </small>
+                              )}
+                              {source.partyName && (
+                                <small className="cell-sub">{source.partyName}</small>
+                              )}
+                              <small className="cell-sub">
+                                Received: {grams(source.originalWeight)} g · Remaining:{' '}
+                                {grams(source.remainingWeight)} g ({grams(source.fineWeight)} g
+                                fine)
+                              </small>
+                            </div>
+                          ))}
+                        </details>
+                      </td>
+                      <td>
                         <span className="badge success">Available</span>
                       </td>
                     </tr>
@@ -680,7 +698,9 @@ export function StockScreen({ data, open }: ScreenProps) {
       </section>
       <p className="footnote">
         Purchases add stock. Sales allocate matching stock in order of receipt. Cancellation
-        reverses the original movement.
+        reverses the original movement. Expand source invoices to see which purchase or
+        received-metal bill the remaining stock came from, then select its invoice number to open
+        it.
       </p>
     </>
   );
@@ -753,72 +773,6 @@ export function Payments({ data, open }: ScreenProps) {
         ) : (
           <Empty title="No payments recorded">
             Record a payment against an outstanding sale or purchase bill.
-          </Empty>
-        )}
-      </section>
-    </>
-  );
-}
-
-export function Rates({ data, open }: ScreenProps) {
-  return (
-    <>
-      <PageHeading
-        title="Daily metal rates"
-        description="One rate per metal, per day. Always priced per fine gram."
-        actions={
-          <button className="button primary" onClick={() => open('rate')}>
-            <Plus size={17} />
-            Set daily rate
-          </button>
-        }
-      />
-      <RateCards data={data} open={open} />
-      <section className="panel ledger-panel">
-        <header className="panel-heading">
-          <div>
-            <h2>Rate history</h2>
-            <p>Corrections apply to new bills. Existing bills keep their saved rates.</p>
-          </div>
-          <CalendarDays size={18} className="subtle" />
-        </header>
-        {data.rates.length ? (
-          <div className="table-scroll">
-            <table>
-              <thead>
-                <tr>
-                  <th>Business date</th>
-                  <th>Metal</th>
-                  <th className="numeric">Per fine gram</th>
-                  <th>Revision saved</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.rates.map((r) => (
-                  <tr key={r.id}>
-                    <td>{displayDate(r.date)}</td>
-                    <td>
-                      <span className="metal-label">
-                        <span className={`metal-dot ${r.metal}`} />
-                        {r.metal}
-                      </span>
-                    </td>
-                    <td className="numeric money-cell">{money(r.amount)}</td>
-                    <td>
-                      {new Date(r.createdAt).toLocaleString('en-IN', {
-                        timeZone: 'Asia/Kolkata',
-                        dateStyle: 'medium',
-                        timeStyle: 'short',
-                      })}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : (
-          <Empty title="Set your first daily rates">
-            Gold and silver rates are entered independently.
           </Empty>
         )}
       </section>
@@ -900,8 +854,9 @@ export function Backups({
           <span className="badge success">Available in desktop app</span>
           <h2>On this computer</h2>
           <p>
-            Hourly SQLite snapshots while Karivo is running and the computer is awake. The latest 48
-            copies are retained.
+            SQLite snapshots every 3 hours while Karivo is running and the computer is awake. Keep
+            the last 2 days (48 hours); older local snapshots are removed automatically after a
+            recent recovery copy is verified.
           </p>
           <div className="backup-detail">
             <Clock3 size={15} />

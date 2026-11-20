@@ -7,6 +7,51 @@ import { businessDate } from './calculations';
 import { emptyBalances } from './billing';
 import { DocumentPrint } from '../components/Receipts';
 
+it('omits Badla from silver and gold-sale receipts but keeps existing nonzero historical adjustments visible', async () => {
+  const api = createDemoApi();
+  const token = 'browser-preview';
+  for (const [metal, kind] of [
+    ['silver', 'purchase'],
+    ['silver', 'sale'],
+    ['gold', 'sale'],
+    ['gold', 'purchase'],
+  ] as const) {
+    const itemTypeId = `${metal}-batiya`;
+    await api.addOpeningStock(token, { itemTypeId, weight: '10', purity: '50' }, 'Receipt test');
+    const id = await api.postBill(token, {
+      requestId: crypto.randomUUID(),
+      kind,
+      documentType: 'temp',
+      date: businessDate(),
+      partyId: 'mehta',
+      lines: [{ itemTypeId, weight: '10', purity: '50' }],
+      payment: '0',
+      paymentMode: 'cash',
+      note: '',
+      tax: null,
+      rough: {
+        cashPricing: true,
+        badlaPercent: kind === 'purchase' && metal === 'gold' ? '0.3' : '0',
+        lineAmounts: [],
+        jama: [],
+      },
+    });
+    const data = await api.snapshot(token);
+    const bill = data.bills.find((bill) => bill.id === id)!;
+    const html = renderToStaticMarkup(createElement(DocumentPrint, { bill, data }));
+    if (metal === 'gold' && kind === 'purchase') {
+      assert.match(html, /Badla/);
+      assert.match(html, /0\.015/);
+      const historical = { ...bill, kind: 'sale' as const };
+      const reprint = renderToStaticMarkup(
+        createElement(DocumentPrint, { bill: historical, data }),
+      );
+      assert.match(reprint, /Badla/);
+      assert.match(reprint, /0\.015/);
+    } else assert.doesNotMatch(html, /badla/i);
+  }
+});
+
 it('renders the reference receipt columns, customer contacts, signed BAKI, and Jama', async () => {
   const api = createDemoApi();
   const token = 'browser-preview';

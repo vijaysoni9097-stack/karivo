@@ -3,6 +3,16 @@ import { AlertCircle, Check, ChevronRight, Diamond, LoaderCircle, X } from 'luci
 import type { Bill, Metal, Snapshot } from '../types';
 import { displayDate, grams, money, outstanding } from '../lib/calculations';
 
+export function LicenseNotice() {
+  return (
+    <span className="license-footer-notice">
+      Licensed software. Use requires a valid license. Unauthorized use, copying, or distribution,
+      or unlawful handling of personal data, may result in action under applicable law. (c)
+      EngineerSquare.
+    </span>
+  );
+}
+
 export function Brand({ compact = false }: { compact?: boolean }) {
   return (
     <div className={`brand ${compact ? 'brand-compact' : ''}`}>
@@ -68,9 +78,17 @@ export function Field({
     </label>
   );
 }
-export function Submit({ busy, children }: { busy: boolean; children: ReactNode }) {
+export function Submit({
+  busy,
+  disabled = false,
+  children,
+}: {
+  busy: boolean;
+  disabled?: boolean;
+  children: ReactNode;
+}) {
   return (
-    <button className="button primary" type="submit" disabled={busy}>
+    <button className="button primary" type="submit" disabled={busy || disabled}>
       {busy ? <LoaderCircle size={17} className="spin" /> : <Check size={17} />}
       {busy ? 'Saving…' : children}
     </button>

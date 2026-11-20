@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Info, Plus, Printer, Trash2 } from 'lucide-react';
 import type {
   Bill,
@@ -25,31 +25,45 @@ import { emptyBalances, roughSummary, taxAmounts } from '../lib/billing';
 import { Alert, Field, Submit, useFormAction } from './ui';
 import { DocumentPrint } from './Receipts';
 
-function Footer({ busy, label }: { busy: boolean; label: string }) {
+function Footer({
+  busy,
+  disabled = false,
+  label,
+}: {
+  busy: boolean;
+  disabled?: boolean;
+  label: string;
+}) {
   return (
     <footer className="form-footer">
       <small>Saved locally · audited changes</small>
-      <Submit busy={busy}>{label}</Submit>
+      <Submit busy={busy} disabled={disabled}>
+        {label}
+      </Submit>
     </footer>
   );
 }
 function ContactFields({
   value,
   change,
+  showPhone = true,
 }: {
   value: Pick<Shop, 'address' | 'phone' | 'gstin' | 'stateCode'>;
   change: (field: 'address' | 'phone' | 'gstin' | 'stateCode', value: string) => void;
+  showPhone?: boolean;
 }) {
   return (
     <>
-      <Field label="Phone number">
-        <input
-          type="tel"
-          value={value.phone}
-          onChange={(e) => change('phone', e.target.value)}
-          maxLength={40}
-        />
-      </Field>
+      {showPhone && (
+        <Field label="Phone number">
+          <input
+            type="tel"
+            value={value.phone}
+            onChange={(e) => change('phone', e.target.value)}
+            maxLength={40}
+          />
+        </Field>
+      )}
       <Field label="Address">
         <textarea
           rows={3}
@@ -159,10 +173,7 @@ export function PartyEditor({ data, token, complete, party }: { party?: Party } 
           </table>
         </div>
       </details>
-      <Footer
-        busy={form.busy}
-        label={party ? 'Save customer details' : 'Add customer / supplier'}
-      />
+      <Footer busy={form.busy} label={party ? 'Save changes' : 'Add customer / supplier'} />
     </form>
   );
 }
@@ -211,6 +222,129 @@ export function ShopSettings({ data, token, complete }: FormProps) {
 }
 
 type DraftLine = LineInput & TaxLineInput & { key: string; amount: string };
+
+function QuickPartyEditor({
+  token,
+  complete,
+  gst,
+  onCreated,
+  onCancel,
+}: Pick<FormProps, 'token' | 'complete'> & {
+  gst: boolean;
+  onCreated: (id: string, stateCode: string) => void;
+  onCancel: () => void;
+}) {
+  const [id] = useState(() => crypto.randomUUID());
+  const [value, setValue] = useState({
+    name: '',
+    phone: '',
+    address: '',
+    gstin: '',
+    stateCode: '',
+  });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const inFlight = useRef(false);
+  const nameRef = useRef<HTMLInputElement>(null);
+  const phoneRef = useRef<HTMLInputElement>(null);
+  const change = (field: keyof typeof value, next: string) =>
+    setValue((v) => ({ ...v, [field]: next }));
+  async function save() {
+    if (
+      inFlight.current ||
+      !nameRef.current?.reportValidity() ||
+      !phoneRef.current?.reportValidity()
+    )
+      return;
+    if (!value.name.trim() || !value.phone.trim()) {
+      setError('Enter a name and mobile number.');
+      return;
+    }
+    inFlight.current = true;
+    setBusy(true);
+    setError('');
+    try {
+      await complete(
+        () =>
+          api.saveParty(token, {
+            id,
+            ...value,
+            name: value.name.trim(),
+            phone: value.phone.trim(),
+            opening: emptyBalances(),
+          }),
+        'Customer / supplier saved and selected. Your bill draft is ready to continue.',
+        { keepOpen: true },
+      );
+      onCreated(id, value.stateCode);
+    } catch (cause) {
+      setError(String(cause instanceof Error ? cause.message : cause));
+    } finally {
+      inFlight.current = false;
+      setBusy(false);
+    }
+  }
+  return (
+    <section
+      className="quick-party-editor"
+      aria-label="Add customer or supplier"
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' && e.target instanceof HTMLInputElement) {
+          e.preventDefault();
+          void save();
+        }
+      }}
+    >
+      <h3>New customer / supplier</h3>
+      <p>Saved to Customers &amp; suppliers. This party can buy from you and supply to you.</p>
+      {error && <Alert>{error}</Alert>}
+      <fieldset disabled={busy}>
+        <div className="form-grid">
+          <Field label="Customer / supplier name">
+            <input
+              ref={nameRef}
+              value={value.name}
+              onChange={(e) => change('name', e.target.value)}
+              maxLength={100}
+              required
+              autoFocus
+            />
+          </Field>
+          <Field label="Mobile number">
+            <input
+              ref={phoneRef}
+              type="tel"
+              autoComplete="tel"
+              value={value.phone}
+              onChange={(e) => change('phone', e.target.value)}
+              maxLength={40}
+              required
+            />
+          </Field>
+        </div>
+        <details open={gst || undefined}>
+          <summary>
+            Address &amp; GST details{gst ? ' · complete for a genuine bill' : ' (optional)'}
+          </summary>
+          <ContactFields value={value} change={change} showPhone={false} />
+        </details>
+      </fieldset>
+      <div className="quick-party-actions">
+        <button type="button" className="button" disabled={busy} onClick={onCancel}>
+          Cancel adding party
+        </button>
+        <button
+          type="button"
+          className="button primary"
+          disabled={busy}
+          onClick={() => void save()}
+        >
+          {busy ? 'Saving…' : 'Save & select'}
+        </button>
+      </div>
+    </section>
+  );
+}
 const freshLine = (): DraftLine => ({
   key: crypto.randomUUID(),
   itemTypeId: '',
@@ -223,7 +357,9 @@ const freshLine = (): DraftLine => ({
 export function DocumentForm({ data, token, complete, kind }: FormProps & { kind: BillKind }) {
   const [requestId] = useState(() => crypto.randomUUID());
   const [documentType, setDocumentType] = useState<DocumentType>('temp');
+  const [cashPricing, setCashPricing] = useState(true);
   const [partyId, setParty] = useState('');
+  const [addingParty, setAddingParty] = useState(false);
   const [date, setDate] = useState(businessDate());
   const [lines, setLines] = useState<DraftLine[]>([freshLine()]);
   const [jama, setJama] = useState<(LineInput & { key: string })[]>([]);
@@ -237,6 +373,9 @@ export function DocumentForm({ data, token, complete, kind }: FormProps & { kind
   const sellerState = kind === 'sale' ? data.shop.stateCode : party?.stateCode;
   const interstate = sellerState !== place;
   const items = (id: string) => data.itemTypes.find((t) => t.id === id);
+  const badlaApplicable =
+    kind === 'purchase' && lines.every((line) => items(line.itemTypeId)?.metal === 'gold');
+  const effectiveBadla = badlaApplicable ? badla || '0' : '0';
   const options = (
     <>
       <option value="">Choose item type</option>
@@ -255,13 +394,17 @@ export function DocumentForm({ data, token, complete, kind }: FormProps & { kind
   );
   const computed = lines.map((line) => {
     const item = items(line.itemTypeId);
-    const rate = data.rates.find((r) => r.date === date && r.metal === item?.metal);
+    const rate = line.rate ?? '';
+    let fineWeight: string | null = null;
     try {
       if (!item) throw new Error('Choose an item type.');
-      if (!rate) throw new Error(`Set the ${item.metal} daily rate for this bill date first.`);
-      const result = calculate(line.weight, line.purity, rate.amount);
+      fineWeight = calculate(line.weight, line.purity, '1').fineWeight;
+      if (!rate) throw new Error(`Enter the ${item.metal} rate per fine gram on this bill.`);
+      const result = calculate(line.weight, line.purity, rate);
       const value =
-        documentType === 'temp' ? formatUnits(parseUnits(line.amount, 2), 2, false) : result.value;
+        documentType === 'temp' && !cashPricing
+          ? formatUnits(parseUnits(line.amount, 2), 2, false)
+          : result.value;
       const tax =
         documentType === 'gst'
           ? taxAmounts(result.paise, line.gstRate, interstate)
@@ -274,15 +417,16 @@ export function DocumentForm({ data, token, complete, kind }: FormProps & { kind
         weight: line.weight,
         purity: line.purity,
         fineWeight: result.fineWeight,
-        rate: rate.amount,
+        rate: formatUnits(parseUnits(rate, 2), 2, false),
         value,
       };
-      return { line: billLine, tax, error: '' };
+      return { line: billLine, tax, error: '', fineWeight };
     } catch (cause) {
       return {
         line: null,
         tax: { cgst: 0n, sgst: 0n, igst: 0n, total: 0n },
         error: String(cause instanceof Error ? cause.message : cause),
+        fineWeight,
       };
     }
   });
@@ -326,16 +470,29 @@ export function DocumentForm({ data, token, complete, kind }: FormProps & { kind
     )
       rough = roughSummary(
         computed.map((c) => c.line!),
-        badla,
+        effectiveBadla,
         jamaComputed.map((c) => c.line!),
         party,
         kind,
         payment,
+        cashPricing,
       );
   } catch (cause) {
     roughError = String(cause instanceof Error ? cause.message : cause);
   }
-  const update = (index: number, field: keyof DraftLine, value: string) =>
+  const update = (index: number, field: keyof DraftLine, value: string) => {
+    if (field === 'itemTypeId' && items(value)?.metal !== 'gold') setBadla('0');
+    if (field === 'rate' && documentType === 'temp') {
+      const metal = items(lines[index].itemTypeId)?.metal;
+      setLines((previous) =>
+        previous.map((line, i) =>
+          i === index || (metal && items(line.itemTypeId)?.metal === metal)
+            ? { ...line, rate: value }
+            : line,
+        ),
+      );
+      return;
+    }
     setLines((previous) =>
       previous.map((line, i) =>
         i === index
@@ -343,17 +500,29 @@ export function DocumentForm({ data, token, complete, kind }: FormProps & { kind
               ...line,
               [field]: value,
               ...(field === 'itemTypeId'
-                ? { hsn: items(value)?.metal === 'silver' ? '7106' : '7108' }
+                ? {
+                    hsn: items(value)?.metal === 'silver' ? '7106' : '7108',
+                    rate:
+                      items(line.itemTypeId)?.metal === items(value)?.metal
+                        ? line.rate
+                        : previous.find(
+                            (other, j) =>
+                              j !== index && items(other.itemTypeId)?.metal === items(value)?.metal,
+                          )?.rate,
+                  }
                 : {}),
             }
           : line,
       ),
     );
+  };
   const form = useFormAction(async () => {
+    if (addingParty)
+      throw new Error('Save or cancel the new customer / supplier before posting this bill.');
     const invalid = computed.find((c) => !c.line);
     if (invalid) throw new Error(invalid.error);
     if (documentType === 'temp' && (!rough || jamaComputed.some((c) => !c.line)))
-      throw new Error(roughError || 'Complete the party, Badla, and Jama details.');
+      throw new Error(roughError || 'Complete the party and settlement details.');
     await complete(
       () =>
         api.postBill(token, {
@@ -362,7 +531,12 @@ export function DocumentForm({ data, token, complete, kind }: FormProps & { kind
           kind,
           date,
           partyId,
-          lines: lines.map(({ itemTypeId, weight, purity }) => ({ itemTypeId, weight, purity })),
+          lines: lines.map(({ itemTypeId, weight, purity }, index) => ({
+            itemTypeId,
+            weight,
+            purity,
+            rate: computed[index].line!.rate,
+          })),
           payment,
           paymentMode: mode,
           note,
@@ -377,7 +551,8 @@ export function DocumentForm({ data, token, complete, kind }: FormProps & { kind
           rough:
             documentType === 'temp'
               ? {
-                  badlaPercent: badla,
+                  cashPricing,
+                  badlaPercent: effectiveBadla,
                   lineAmounts: lines.map((l) => l.amount),
                   jama: jama.map(({ itemTypeId, weight, purity }) => ({
                     itemTypeId,
@@ -388,7 +563,9 @@ export function DocumentForm({ data, token, complete, kind }: FormProps & { kind
               : null,
         }),
       documentType === 'temp'
-        ? 'Temporary bill posted to cash, metal accounts, and stock.'
+        ? cashPricing
+          ? 'Temporary bill posted with the calculated cash value and stock movements.'
+          : 'Temporary bill posted to cash, metal accounts, and stock.'
         : 'GST bill posted with saved tax and customer details.',
     );
   });
@@ -413,8 +590,22 @@ export function DocumentForm({ data, token, complete, kind }: FormProps & { kind
           <span>Tax details · invoice series</span>
         </button>
       </div>
+      {documentType === 'temp' && (
+        <Field label="Settlement">
+          <select
+            value={cashPricing ? 'cash' : 'metal'}
+            onChange={(e) => setCashPricing(e.target.value === 'cash')}
+          >
+            <option value="cash">Cash · fine weight × entered rate</option>
+            <option value="metal">Metal account · separate cash charges</option>
+          </select>
+        </Field>
+      )}
       <div className="form-grid">
-        <Field label={kind === 'sale' ? 'Customer' : 'Supplier'}>
+        <Field
+          label={kind === 'sale' ? 'Customer' : 'Supplier'}
+          hint="All parties can be customers and suppliers."
+        >
           <select
             value={partyId}
             required
@@ -428,6 +619,7 @@ export function DocumentForm({ data, token, complete, kind }: FormProps & { kind
             {data.parties.map((p) => (
               <option value={p.id} key={p.id}>
                 {p.name}
+                {p.phone ? ` · ${p.phone}` : ''}
               </option>
             ))}
           </select>
@@ -436,6 +628,30 @@ export function DocumentForm({ data, token, complete, kind }: FormProps & { kind
           <input type="date" value={date} onChange={(e) => setDate(e.target.value)} required />
         </Field>
       </div>
+      <div className="bill-party-actions">
+        <button
+          type="button"
+          className="text-button"
+          disabled={addingParty || form.busy}
+          onClick={() => setAddingParty(true)}
+        >
+          <Plus size={16} />
+          Add new customer / supplier
+        </button>
+      </div>
+      {addingParty && (
+        <QuickPartyEditor
+          token={token}
+          complete={complete}
+          gst={documentType === 'gst'}
+          onCancel={() => setAddingParty(false)}
+          onCreated={(id, stateCode) => {
+            setParty(id);
+            if (kind === 'sale') setPlace(stateCode);
+            setAddingParty(false);
+          }}
+        />
+      )}
       {party && (
         <div className="customer-contact">
           <strong>{party.name}</strong>
@@ -487,10 +703,22 @@ export function DocumentForm({ data, token, complete, kind }: FormProps & { kind
         <div className="info-note">
           <Info size={17} />
           <p>
-            Matches the receipt's separate money and fine-metal columns. Cash amounts are entered
-            separately; weight × tunch creates the metal account entry. Daily rates are retained for
-            reference. Badla adjusts the metal balance; Jama moves physical metal in the opposite
-            direction to this trade.
+            {cashPricing ? (
+              <>
+                Enter the agreed rate on this bill. Cash is calculated automatically from fine
+                weight.
+                {badlaApplicable && ' Badla adds extra gold value to the customer’s payout.'} Jama
+                deducts its fine-weight value. This bill is settled in cash.
+              </>
+            ) : (
+              <>
+                Matches the receipt's separate money and fine-metal columns. Cash amounts are
+                entered separately; weight × tunch creates the metal account entry. The entered rate
+                is saved for reference.
+                {badlaApplicable && ' Badla adds extra fine gold owed to the customer.'} Jama moves
+                physical metal in the opposite direction to this trade.
+              </>
+            )}
           </p>
         </div>
       )}
@@ -528,6 +756,15 @@ export function DocumentForm({ data, token, complete, kind }: FormProps & { kind
                   />
                 </Field>
               </div>
+              <Field label="Rate per fine gram (₹)" hint="Enter the agreed rate for this invoice.">
+                <input
+                  inputMode="decimal"
+                  value={line.rate ?? ''}
+                  onChange={(e) => update(index, 'rate', e.target.value)}
+                  required
+                  placeholder="Enter rate per gram"
+                />
+              </Field>
               {documentType === 'gst' ? (
                 <div className="form-grid tax-line-inputs">
                   <Field label="HSN code">
@@ -548,6 +785,17 @@ export function DocumentForm({ data, token, complete, kind }: FormProps & { kind
                     />
                   </Field>
                 </div>
+              ) : cashPricing ? (
+                <Field
+                  label="Cash amount (₹)"
+                  hint="Fine weight × entered rate · calculated automatically."
+                >
+                  <input
+                    readOnly
+                    value={computed[index].line?.value ?? ''}
+                    placeholder="Enter the rate above"
+                  />
+                </Field>
               ) : (
                 <Field
                   label="Cash amount / charge (₹)"
@@ -565,12 +813,12 @@ export function DocumentForm({ data, token, complete, kind }: FormProps & { kind
                 <span>
                   Fine:{' '}
                   <strong>
-                    {computed[index].line ? `${grams(computed[index].line!.fineWeight)} g` : '—'}
+                    {computed[index].fineWeight ? `${grams(computed[index].fineWeight)} g` : '—'}
                   </strong>
                 </span>
-                {documentType === 'gst' && (
+                {(documentType === 'gst' || cashPricing) && (
                   <span>
-                    Daily rate:{' '}
+                    Rate:{' '}
                     <strong>
                       {computed[index].line ? `${money(computed[index].line!.rate)}/g` : '—'}
                     </strong>
@@ -607,20 +855,27 @@ export function DocumentForm({ data, token, complete, kind }: FormProps & { kind
       </button>
       {documentType === 'temp' && (
         <section className="rough-entry">
-          <h3>Badla & Jama detail</h3>
-          <div className="form-grid">
-            <Field label="Badla (%)" hint="Added to the total fine weight before Jama.">
-              <input
-                inputMode="decimal"
-                value={badla}
-                onChange={(e) => setBadla(e.target.value)}
-                required
-              />
-            </Field>
-            <div className="gst-mode">
-              Badla fine: {rough ? `${grams(rough.badlaFine)} g` : '—'}
+          <h3>{badlaApplicable ? 'Badla & Jama detail' : 'Jama detail'}</h3>
+          {badlaApplicable && (
+            <div className="form-grid">
+              <Field
+                label="Badla (%)"
+                hint="Extra gold benefit for the customer selling gold to the shop, added before Jama."
+              >
+                <input
+                  inputMode="decimal"
+                  value={badla}
+                  onChange={(e) => setBadla(e.target.value)}
+                />
+              </Field>
+              <div className="gst-mode">
+                Extra gold (Badla):{' '}
+                {rough
+                  ? `${grams(rough.badlaFine)} g (${formatUnits(parseUnits(rough.badlaFine, 8), 5)} mg)`
+                  : '—'}
+              </div>
             </div>
-          </div>
+          )}
           <p className="footnote">
             {kind === 'purchase'
               ? 'Jama is metal issued back to the supplier, so matching stock is required.'
@@ -705,7 +960,7 @@ export function DocumentForm({ data, token, complete, kind }: FormProps & { kind
                 <strong>{money(rough.finalCash)}</strong>
               </div>
               <div>
-                <span>Final fine BAKI</span>
+                <span>{cashPricing ? 'Existing metal balance (separate)' : 'Final fine BAKI'}</span>
                 <strong>{grams(rough.finalFine)} g</strong>
               </div>
             </div>
@@ -749,9 +1004,45 @@ export function DocumentForm({ data, token, complete, kind }: FormProps & { kind
         </div>
         <div className="bill-total">
           <span>
-            {documentType === 'temp' ? 'New cash amount (metal separate)' : 'Taxable metal value'}
+            {documentType === 'temp'
+              ? cashPricing
+                ? 'Final cash for this bill'
+                : 'New cash amount (metal separate)'
+              : 'Taxable metal value'}
           </span>
-          <strong>{money(formatUnits(subtotal, 2, false))}</strong>
+          <strong>
+            {documentType === 'temp' && cashPricing
+              ? rough?.cashSettlement
+                ? money(rough.cashSettlement.totalCash)
+                : '—'
+              : money(formatUnits(subtotal, 2, false))}
+          </strong>
+          {documentType === 'temp' && rough?.cashSettlement && (
+            <>
+              <div>
+                <span>Fine-metal value</span>
+                <b>{money(rough.cashSettlement.baseCash)}</b>
+              </div>
+              {badlaApplicable && (
+                <div>
+                  <span>+ Badla value</span>
+                  <b>{money(rough.cashSettlement.badlaCash)}</b>
+                </div>
+              )}
+              <div>
+                <span>− Jama value</span>
+                <b>{money(rough.cashSettlement.jamaCash)}</b>
+              </div>
+              <div>
+                <span>Net fine for pricing</span>
+                <b>{grams(rough.cashSettlement.netFine)} g</b>
+              </div>
+              <div>
+                <span>Balance after old cash & payment</span>
+                <b>{money(rough.finalCash)}</b>
+              </div>
+            </>
+          )}
           {documentType === 'gst' && (
             <>
               <div>
@@ -766,13 +1057,16 @@ export function DocumentForm({ data, token, complete, kind }: FormProps & { kind
           )}
           <small>
             {documentType === 'temp'
-              ? 'Posts money and fine-metal account movements. This receipt is not a GST tax invoice.'
+              ? cashPricing
+                ? 'Posts the calculated cash amount. Fine grams are used for pricing, not an additional metal debt. This is not a GST tax invoice.'
+                : 'Posts money and fine-metal account movements. This receipt is not a GST tax invoice.'
               : 'Supplier, recipient, HSN, rates and taxes are saved with the issued bill.'}
           </small>
         </div>
       </div>
       <Footer
         busy={form.busy}
+        disabled={addingParty}
         label={documentType === 'temp' ? 'Post temporary bill' : 'Post genuine GST bill'}
       />
     </form>

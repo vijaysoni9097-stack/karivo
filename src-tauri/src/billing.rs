@@ -184,7 +184,7 @@ impl Database {
                 .checked_add(cash)
                 .context("Cash balance is too large.")?;
             let details: BillDetails = serde_json::from_str(&details)?;
-            if let Some(rough) = details.rough {
+            if let Some(rough) = details.rough.filter(|r| r.cash_settlement.is_none()) {
                 let index = if rough.metal == "gold" { 2 } else { 4 } + offset;
                 let delta = signed_units(&rough.new_fine, 8)? - signed_units(&rough.jama_fine, 8)?;
                 values[index] = values[index]
@@ -344,6 +344,10 @@ pub fn prepare_details(
         );
         let rate = parse_units(&rough.badla_percent, 3)?;
         ensure!(rate <= 100_000, "Badla must be between 0 and 100%.");
+        ensure!(
+            rate == 0 || (metal == "gold" && input.kind == BillKind::Purchase),
+            "Badla applies only when the shop buys gold from a customer."
+        );
         let item_fine = lines.iter().try_fold(0_i64, |sum, l| {
             sum.checked_add(l.4.fine).context("Fine weight too large.")
         })?;
@@ -391,11 +395,49 @@ pub fn prepare_details(
             });
         }
         let new_fine = item_fine + badla;
+        let mut cash_settlement = None;
+        let mut cash_total = total;
+        if rough.cash_pricing {
+            let per_gram = lines[0].4.rate;
+            ensure!(
+                lines.iter().all(|l| l.4.rate == per_gram),
+                "Enter the same rate per fine gram on all main items in this temporary bill."
+            );
+            ensure!(jama_fine <= new_fine, "Jama exceeds this bill's fine weight{}. Reduce Jama or use a metal-account bill for a metal advance.", if metal == "gold" && input.kind == BillKind::Purchase { " including Badla" } else { "" });
+            let price = |fine: i64| -> Result<i64> {
+                Ok(i64::try_from(
+                    (i128::from(fine) * i128::from(per_gram) + 50_000_000) / 100_000_000,
+                )?)
+            };
+            let badla_cash = price(badla)?;
+            let mut jama_cash = 0_i64;
+            for line in &mut jama {
+                let value = price(parse_units(&line.fine_weight, 8)?)?;
+                line.rate = format_units(per_gram, 2);
+                line.value = format_units(value, 2);
+                jama_cash = jama_cash
+                    .checked_add(value)
+                    .context("Jama value is too large.")?;
+            }
+            cash_total = total
+                .checked_add(badla_cash)
+                .and_then(|v| v.checked_sub(jama_cash))
+                .context("Cash value is too large.")?;
+            ensure!(cash_total >= 0, "Jama cash value exceeds this bill's value. Reduce Jama or use a metal-account bill.");
+            cash_settlement = Some(CashSettlement {
+                rate: format_units(per_gram, 2),
+                base_cash: format_units(total, 2),
+                badla_cash: format_units(badla_cash, 2),
+                jama_cash: format_units(jama_cash, 2),
+                total_cash: format_units(cash_total, 2),
+                net_fine: format_units(new_fine - jama_fine, 8),
+            });
+        }
         let combined_fine = signed_units(old_fine, 8)?
             .checked_add(new_fine)
             .context("Fine balance too large.")?;
         let combined_cash = signed_units(old_cash, 2)?
-            .checked_add(total)
+            .checked_add(cash_total)
             .context("Cash balance too large.")?;
         details.rough = Some(RoughSummary {
             metal,
@@ -410,8 +452,13 @@ pub fn prepare_details(
             combined_fine: format_units(combined_fine, 8),
             jama_fine: format_units(jama_fine, 8),
             final_cash: format_units(combined_cash - parse_units(&input.payment, 2)?, 2),
-            final_fine: format_units(combined_fine - jama_fine, 8),
+            final_fine: if rough.cash_pricing {
+                old_fine.clone()
+            } else {
+                format_units(combined_fine - jama_fine, 8)
+            },
             jama,
+            cash_settlement,
         });
     }
     Ok((details, 0))

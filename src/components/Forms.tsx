@@ -19,7 +19,11 @@ import { DocumentPrint } from './Receipts';
 export interface FormProps {
   data: Snapshot;
   token: string;
-  complete: (task: () => Promise<unknown>, message: string) => Promise<void>;
+  complete: (
+    task: () => Promise<unknown>,
+    message: string,
+    options?: { keepOpen?: boolean },
+  ) => Promise<void>;
 }
 function FormFooter({
   busy,
@@ -69,60 +73,6 @@ function TypeOptions({ data }: { data: Snapshot }) {
         </optgroup>
       ))}
     </>
-  );
-}
-
-export function RateForm({ data, token, complete }: FormProps) {
-  const [metal, setMetal] = useState<Metal>('gold');
-  const [date, setDate] = useState(businessDate());
-  const [amount, setAmount] = useState('');
-  const current = data.rates.find((r) => r.metal === metal && r.date === date);
-  const form = useFormAction(async () => {
-    calculate('1', '100', amount);
-    await complete(
-      () => api.saveRate(token, metal, date, amount),
-      'Daily rate saved. Existing bills retain their original rates.',
-    );
-  });
-  return (
-    <form onSubmit={form.submit} className="form-body">
-      {form.error && <Alert>{form.error}</Alert>}
-      <div className="form-grid">
-        <Field label="Metal">
-          <select value={metal} onChange={(e) => setMetal(e.target.value as Metal)}>
-            <option value="gold">Gold</option>
-            <option value="silver">Silver</option>
-          </select>
-        </Field>
-        <Field label="Business date">
-          <input type="date" value={date} onChange={(e) => setDate(e.target.value)} required />
-        </Field>
-      </div>
-      <Field
-        label="Rate per fine gram (₹)"
-        hint={
-          current
-            ? `Current saved rate: ${money(current.amount)}. Saving adds a rate revision.`
-            : 'Enter the price of one gram of 100% fine metal.'
-        }
-      >
-        <input
-          inputMode="decimal"
-          placeholder="0.00"
-          value={amount}
-          onChange={(e) => setAmount(e.target.value)}
-          required
-        />
-      </Field>
-      <div className="info-note">
-        <Info size={17} />
-        <p>
-          New bills use this rate for the selected date. Previously posted bills will keep their
-          saved rates and totals.
-        </p>
-      </div>
-      <FormFooter busy={form.busy} label="Save daily rate" />
-    </form>
   );
 }
 

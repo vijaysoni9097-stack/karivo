@@ -30,12 +30,15 @@ export function roughSummary(
   party: Party,
   kind: BillKind,
   payment: string,
+  cashPricing = false,
 ): RoughSummary {
   const metal = lines[0]?.metal ?? 'gold';
   if (lines.some((l) => l.metal !== metal) || jama.some((l) => l.metal !== metal))
     throw new Error('Use a separate temporary bill for each metal.');
   const rate = parseUnits(badlaPercent, 3);
   if (rate > 100000n) throw new Error('Badla must be between 0 and 100%.');
+  if (rate > 0n && (metal !== 'gold' || kind !== 'purchase'))
+    throw new Error('Badla applies only when the shop buys gold from a customer.');
   const itemFine = lines.reduce((sum, l) => sum + parseUnits(l.fineWeight, 8), 0n);
   const badla = (itemFine * rate + 50000n) / 100000n;
   const total = lines.reduce((sum, l) => sum + parseUnits(l.value, 2), 0n);
@@ -50,7 +53,42 @@ export function roughSummary(
         : party.balances.purchaseSilver;
   const jamaFine = jama.reduce((sum, l) => sum + parseUnits(l.fineWeight, 8), 0n);
   const combinedFine = signedUnits(oldFine, 8) + itemFine + badla;
-  const combinedCash = signedUnits(cash, 2) + total;
+  let cashSettlement = null;
+  let pricedJama = jama;
+  if (cashPricing) {
+    const perGram = parseUnits(lines[0]?.rate ?? '0', 2);
+    if (perGram <= 0n || lines.some((l) => parseUnits(l.rate, 2) !== perGram))
+      throw new Error(
+        'Enter the same rate per fine gram on all main items in this temporary bill.',
+      );
+    if (jamaFine > itemFine + badla)
+      throw new Error(
+        `Jama exceeds this bill’s fine weight${metal === 'gold' && kind === 'purchase' ? ' including Badla' : ''}. Reduce Jama or use a metal-account bill for a metal advance.`,
+      );
+    const price = (fine: bigint) => (fine * perGram + 50_000_000n) / 100_000_000n;
+    const badlaCash = price(badla);
+    pricedJama = jama.map((l) => ({
+      ...l,
+      rate: lines[0].rate,
+      value: formatUnits(price(parseUnits(l.fineWeight, 8)), 2, false),
+    }));
+    const jamaCash = pricedJama.reduce((sum, l) => sum + parseUnits(l.value, 2), 0n);
+    const totalCash = total + badlaCash - jamaCash;
+    if (totalCash < 0n)
+      throw new Error(
+        'Jama cash value exceeds this bill’s value. Reduce Jama or use a metal-account bill.',
+      );
+    cashSettlement = {
+      rate: lines[0].rate,
+      baseCash: formatUnits(total, 2, false),
+      badlaCash: formatUnits(badlaCash, 2, false),
+      jamaCash: formatUnits(jamaCash, 2, false),
+      totalCash: formatUnits(totalCash, 2, false),
+      netFine: formatUnits(itemFine + badla - jamaFine, 8),
+    };
+  }
+  const combinedCash =
+    signedUnits(cash, 2) + (cashSettlement ? parseUnits(cashSettlement.totalCash, 2) : total);
   return {
     metal,
     badlaPercent,
@@ -67,8 +105,9 @@ export function roughSummary(
     combinedFine: formatUnits(combinedFine, 8),
     jamaFine: formatUnits(jamaFine, 8),
     finalCash: formatUnits(combinedCash - parseUnits(payment, 2), 2, false),
-    finalFine: formatUnits(combinedFine - jamaFine, 8),
-    jama,
+    finalFine: cashPricing ? oldFine : formatUnits(combinedFine - jamaFine, 8),
+    jama: pricedJama,
+    cashSettlement,
   };
 }
 export function fixedGrams(value: string): string {

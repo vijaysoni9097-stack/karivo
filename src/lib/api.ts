@@ -1,6 +1,7 @@
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import type { Api } from '../types';
 import { createDemoApi } from './demo';
+import { businessDate } from './calculations';
 
 export const isDesktop = isTauri();
 
@@ -9,10 +10,14 @@ const nativeApi: Api = {
   licenseStatus: () => invoke('license_status'),
   importLicense: () => invoke('import_license'),
   exportActivationRequest: () => invoke('export_activation_request'),
-  setup: (name, owner, password) => invoke('setup', { name, owner, password }),
+  setup: (name, owner, password, openingCash = '0', openingDate = businessDate()) =>
+    invoke('setup', { name, owner, password, openingCash, openingDate }),
   login: (owner, password) => invoke('login', { owner, password }),
   logout: (token) => invoke('logout', { token }),
   snapshot: (token) => invoke('snapshot', { token }),
+  setOpeningCash: (token, input) => invoke('set_opening_cash', { token, input }),
+  addExpense: (token, input) => invoke('add_expense', { token, input }),
+  cancelExpense: (token, id, reason) => invoke('cancel_expense', { token, id, reason }),
   saveRate: (token, metal, date, amount) => invoke('save_rate', { token, metal, date, amount }),
   addType: (token, metal, name) => invoke('add_type', { token, metal, name }),
   archiveType: (token, id) => invoke('archive_type', { token, id }),
