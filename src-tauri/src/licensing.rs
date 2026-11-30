@@ -63,9 +63,9 @@ pub enum Access {
 }
 
 pub struct LicenseManager {
-    conn: Connection,
-    public_key: RsaPublicKey,
-    machine_hash: String,
+    pub(crate) conn: Connection,
+    pub(crate) public_key: RsaPublicKey,
+    pub(crate) machine_hash: String,
 }
 
 pub fn valid_installation_id(value: &str) -> bool {
@@ -246,7 +246,7 @@ impl LicenseManager {
         let Some(encoded) = encoded else {
             return Ok(status);
         };
-        let payload = match verify_license(encoded.as_bytes(), &self.public_key) {
+        let payload = match self.verify_payload(encoded.as_bytes()) {
             Ok(payload) => payload,
             Err(_) => {
                 status.state = "invalid".into();
@@ -287,6 +287,11 @@ impl LicenseManager {
             }
         }
         status.can_read = true;
+        if self.site_revoked(payload.issued_at_utc)? {
+            status.state="revoked".into();
+            status.message="This licence was revoked. Contact Engineer Square for reactivation. Viewing and backups remain available.".into();
+            return Ok(status);
+        }
         if now >= payload.expires_at_utc {
             status.state = "expired".into();
             status.message="Your one-year license has expired. Import a renewed license to save new entries. Viewing, printing, and backup export remain available.".into();
@@ -321,7 +326,7 @@ impl LicenseManager {
     }
 
     pub fn import_at(&mut self, bytes: &[u8], now: DateTime<Utc>) -> Result<LicenseStatus> {
-        let payload = verify_license(bytes, &self.public_key)?;
+        let payload = self.verify_payload(bytes)?;
         ensure!(
             payload.installation_id == self.installation_id()?,
             "This license was issued for a different computer or installation."
@@ -331,6 +336,11 @@ impl LicenseManager {
             now < payload.expires_at_utc,
             "This license has expired. Obtain a new one-year license file."
         );
+        ensure!(!self.conn.query_row("SELECT EXISTS(SELECT 1 FROM activations WHERE license_id=?1)",[&payload.license_id],|r|r.get::<_,bool>(0))?,"This license file has already been used on this installation. It cannot be imported again.");
+        let current:Option<String>=self.conn.query_row("SELECT a.license_json FROM installation i JOIN activations a ON a.license_id=i.active_license_id WHERE i.id=1",[],|r|r.get(0)).optional()?;
+        if let Some(ref current)=current { if let Ok(previous)=self.verify_payload(current.as_bytes()) {
+            ensure!(payload.expires_at_utc>previous.expires_at_utc || (self.site_revoked(previous.issued_at_utc)? && payload.issued_at_utc>previous.issued_at_utc),"A renewal must extend the current licence or reactivate a revoked computer.");
+        }}
         let tx = self
             .conn
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;

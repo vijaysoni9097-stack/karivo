@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { invoke } from '@tauri-apps/api/core';
 import {
   CalendarDays,
   Download,
@@ -79,6 +80,7 @@ export function LicensePanel({
           <p>{status.message}</p>
         </div>
       </div>
+      {isDesktop && <OnlineActivation onChanged={onChanged} />}
       {error && <Alert>{error}</Alert>}
       {notice && (
         <div className="license-notice" role="status">
@@ -215,4 +217,21 @@ export function ActivationScreen(props: Parameters<typeof LicensePanel>[0]) {
       </footer>
     </main>
   );
+}
+
+interface Online { registered:boolean;reference:string|null;licence:LicenseStatus }
+function OnlineActivation({onChanged}:{onChanged:(s:LicenseStatus)=>Promise<void>}) {
+  const [state,setState]=useState<Online|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[code,setCode]=useState('');
+  useEffect(()=>{invoke<Online>('online_license_state').then(setState).catch(e=>setError(String(e)));},[]);
+  async function call(action:string,args?:Record<string,unknown>){
+    setBusy(true);setError('');try{const next=await invoke<Online>(action,args);setState(next);await onChanged(next.licence);}catch(e){setError(String(e));}finally{setBusy(false);}
+  }
+  return <section className="panel" style={{margin:'20px 0',padding:24}}><h2>Website activation &amp; renewal</h2>
+    <p>Register this computer with Engineer Square, then enter the five-digit code our team sends you.</p>
+    {error&&<Alert>{error}</Alert>}
+    {state&&!state.registered?<form onSubmit={e=>{e.preventDefault();const data=new FormData(e.currentTarget);void call('register_online',{contact:{customerName:data.get('customerName'),email:data.get('email'),phone:data.get('phone'),businessName:data.get('businessName'),consent:data.get('consent')==='on'}});}}>
+      <fieldset disabled={busy}><label>Your name<input name="customerName" required maxLength={160}/></label><label>Email<input name="email" required type="email" maxLength={200}/></label><label>Phone (optional)<input name="phone" maxLength={40}/></label><label>Business (optional)<input name="businessName" maxLength={160}/></label>
+      <label style={{display:'flex',gap:10,alignItems:'start',marginTop:16}}><input type="checkbox" name="consent" required/>I agree to register my contact details, computer name, hashed device ID, OS, app version, and last online IP with Engineer Square for activation and support.</label><button className="primary" type="submit">Register this computer</button></fieldset>
+    </form>:state?<><p>Registered · {state.reference}. Contact info@engineersquare.in for an activation or renewal code.</p><form onSubmit={e=>{e.preventDefault();void call('activate_online',{code});}}><input aria-label="Five-digit activation or renewal code" placeholder="Five-digit code" inputMode="numeric" maxLength={5} pattern="[1-9][0-9]{4}" required value={code} onChange={e=>setCode(e.target.value)}/><button className="primary" disabled={busy}>Apply code</button></form><button disabled={busy} onClick={()=>void call('refresh_online')}>Check approval / renewal</button><p><small>You can also import the signed licence file below. Revocation is checked at startup and every 15 minutes while online. Existing data remains available for viewing and backups.</small></p></>:<p>Loading installation…</p>}
+  </section>;
 }

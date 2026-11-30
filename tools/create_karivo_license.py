@@ -130,6 +130,11 @@ def issue(installation_id: str, customer: str, start: datetime, private_key: Pat
 
 
 def main(argv: list[str] | None = None) -> int:
+    # Redirected Windows consoles may use an ANSI codec. Reporting a Unicode
+    # customer must not turn a successfully saved licence into a false failure.
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="backslashreplace")
     parser = argparse.ArgumentParser(description=__doc__)
     source = parser.add_mutually_exclusive_group()
     source.add_argument("--request", type=Path, help="Activation request JSON exported from the customer app")
