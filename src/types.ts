@@ -17,6 +17,7 @@ export interface Boot {
 }
 export interface LicenseStatus {
   state:
+    | 'revoked'
     | 'unactivated'
     | 'active'
     | 'expired'

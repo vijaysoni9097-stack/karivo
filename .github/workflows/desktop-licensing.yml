@@ -1,0 +1,46 @@
+name: Build Engineer Square Karivo installers
+on:
+  workflow_dispatch:
+  push:
+    branches: [build/es-licensing-20261130]
+permissions:
+  contents: read
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2022
+            bundles: nsis
+            artifact: Windows-x64
+          - os: macos-15
+            bundles: dmg
+            artifact: Mac-arm64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci
+      - name: Verify UI and licensing
+        run: npm test
+      - name: Verify native business and licensing rules
+        run: cargo test --manifest-path src-tauri/Cargo.toml --no-default-features
+      - name: Build native installer
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: npm run desktop:build -- --bundles ${{ matrix.bundles }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Karivo-${{ matrix.artifact }}-website-licensing
+          path: |
+            src-tauri/target/release/bundle/nsis/*.exe
+            src-tauri/target/release/bundle/dmg/*.dmg
+            src-tauri/Cargo.lock
+          if-no-files-found: error
+          retention-days: 14

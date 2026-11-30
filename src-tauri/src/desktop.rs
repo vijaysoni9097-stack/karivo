@@ -226,6 +226,14 @@ fn print_bill(window: tauri::WebviewWindow, db: Db<'_>, token: String) -> Result
 }
 
 #[tauri::command(async)]
+fn online_license_state(db:Db<'_>)->Result<crate::cloud_licensing::OnlineStatus,String>{db.lock().map_err(|e|e.to_string())?.licensing.online_state().map_err(|e|e.to_string())}
+#[tauri::command(async)]
+fn register_online(db:Db<'_>,contact:crate::cloud_licensing::Contact)->Result<crate::cloud_licensing::OnlineStatus,String>{db.lock().map_err(|e|e.to_string())?.licensing.register_online(contact).map_err(|e|e.to_string())}
+#[tauri::command(async)]
+fn activate_online(db:Db<'_>,code:String)->Result<crate::cloud_licensing::OnlineStatus,String>{db.lock().map_err(|e|e.to_string())?.licensing.activate_online(&code).map_err(|e|e.to_string())}
+#[tauri::command(async)]
+fn refresh_online(db:Db<'_>)->Result<crate::cloud_licensing::OnlineStatus,String>{db.lock().map_err(|e|e.to_string())?.licensing.refresh_online().map_err(|e|e.to_string())}
+#[tauri::command(async)]
 fn license_status(db: Db<'_>) -> Result<LicenseStatus, String> {
     db.lock()
         .map_err(|e| e.to_string())?
@@ -304,15 +312,20 @@ pub fn run() {
             } else {
                 app.path().app_data_dir()?
             };
-            let licensing = LicenseManager::for_this_computer(&path.join("licensing"))?;
+            let mut licensing = LicenseManager::for_this_computer(&path.join("licensing"))?;
+            let _ = licensing.refresh_online();
             app.manage(Mutex::new(DesktopState {
                 db: Database::open(&path)?,
                 licensing,
             }));
             let handle = app.handle().clone();
-            thread::spawn(move || loop {
+            thread::spawn(move || {
+              let mut cloud_ticks=0u32;
+              loop {
                 let db = handle.state::<Mutex<DesktopState>>();
                 if let Ok(mut db) = db.lock() {
+                    cloud_ticks+=1;
+                    if cloud_ticks%15==0 { let _=db.licensing.refresh_online(); }
                     let result = (|| -> anyhow::Result<()> {
                         if db.db.local_backup_due()? {
                             db.db.create_local_backup()?;
@@ -326,12 +339,17 @@ pub fn run() {
                     }
                 }
                 thread::sleep(Duration::from_secs(60));
+              }
             });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             boot,
             license_status,
+            online_license_state,
+            register_online,
+            activate_online,
+            refresh_online,
             import_license,
             export_activation_request,
             setup,
