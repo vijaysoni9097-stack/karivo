@@ -336,6 +336,7 @@ impl LicenseManager {
             now < payload.expires_at_utc,
             "This license has expired. Obtain a new one-year license file."
         );
+        ensure!(!self.conn.query_row("SELECT EXISTS(SELECT 1 FROM activations WHERE license_id=?1)",[&payload.license_id],|r|r.get::<_,bool>(0))?,"This license file has already been used on this installation. It cannot be imported again.");
         let current:Option<String>=self.conn.query_row("SELECT a.license_json FROM installation i JOIN activations a ON a.license_id=i.active_license_id WHERE i.id=1",[],|r|r.get(0)).optional()?;
         if let Some(ref current)=current { if let Ok(previous)=self.verify_payload(current.as_bytes()) {
             ensure!(payload.expires_at_utc>previous.expires_at_utc || (self.site_revoked(previous.issued_at_utc)? && payload.issued_at_utc>previous.issued_at_utc),"A renewal must extend the current licence or reactivate a revoked computer.");

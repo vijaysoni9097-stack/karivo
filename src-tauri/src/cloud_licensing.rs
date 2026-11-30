@@ -92,6 +92,8 @@ impl LicenseManager {
     }
     fn accept_online(&mut self,json:&str)->Result<()> {
         let next=self.verify_site(json,"license")?;
+        let previous:Option<String>=self.conn.query_row("SELECT a.license_json FROM installation i JOIN activations a ON a.license_id=i.active_license_id WHERE i.id=1",[],|r|r.get(0)).optional()?;
+        if let Some(previous)=previous { if let Ok(payload)=self.verify_payload(previous.as_bytes()) { if next.issued_at_utc<payload.issued_at_utc{return Ok(())} } }
         let current=self.status()?;
         if current.license_id.as_deref()==Some(next.license_id.as_str()) {return Ok(())}
         if let Some(expires)=current.expires_at_utc{if next.expires_at_utc<expires{return Ok(())}}
