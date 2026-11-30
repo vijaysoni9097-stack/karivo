@@ -52,6 +52,17 @@ fn protect(value:&str)->Result<String>{Ok(STANDARD.encode(dpapi::transform(value
 #[cfg(target_os="windows")]
 fn unprotect(value:&str)->Result<String>{Ok(String::from_utf8(dpapi::transform(&STANDARD.decode(value)?,false)?)?)}
 
+fn verify_site_payload(json:&str,public_key:&str,installation:&str,device:&str,kind:&str)->Result<SitePayload>{
+        let value:Value=serde_json::from_str(json)?;let raw=value["payloadJson"].as_str().context("The signed payload is missing.")?;
+        ensure!(raw.len()<=8192,"The signed payload is too large.");
+        let key=RsaPublicKey::from_public_key_pem(public_key)?;
+        let signature=Signature::try_from(STANDARD.decode(value["signature"].as_str().context("Missing signature")?)?.as_slice())?;
+        VerifyingKey::<Sha256>::new_with_salt_len(key,32).verify(raw.as_bytes(),&signature).context("This licence signature is invalid.")?;
+        let p:SitePayload=serde_json::from_str(raw)?;
+        ensure!(p.product_id=="karivo"&&p.kind==kind&&p.installation_id==installation&&p.device_id==device,"This licence belongs to another product or computer.");
+        ensure!(p.expires_at_utc>p.issued_at_utc&&!p.customer_name.trim().is_empty(),"Invalid licence dates or customer.");
+        Ok(p)
+}
 impl LicenseManager {
     fn cloud_id(&self)->Result<String>{Ok(hex(&Sha256::digest(self.installation_id()?.as_bytes()))[..32].to_string())}
     fn credential(&self)->Result<Credential>{
@@ -116,18 +127,31 @@ impl LicenseManager {
         let c=self.credential()?;match c.revocation{Some(json)=>Ok(self.verify_site(&json,"revocation")?.issued_at_utc>=issued),None=>Ok(false)}
     }
     pub(crate) fn verify_site(&self,json:&str,kind:&str)->Result<LicensePayload>{
-        let value:Value=serde_json::from_str(json)?;let raw=value["payloadJson"].as_str().context("The signed payload is missing.")?;
-        ensure!(raw.len()<=8192,"The signed payload is too large.");
-        let key=RsaPublicKey::from_public_key_pem(PUBLIC_KEY)?;
-        let signature=Signature::try_from(STANDARD.decode(value["signature"].as_str().context("Missing signature")?)?.as_slice())?;
-        VerifyingKey::<Sha256>::new_with_salt_len(key,32).verify(raw.as_bytes(),&signature).context("This licence signature is invalid.")?;
-        let p:SitePayload=serde_json::from_str(raw)?;
-        ensure!(p.product_id=="karivo"&&p.kind==kind&&p.installation_id==self.cloud_id()?&&p.device_id==self.machine_hash,"This licence belongs to another product or computer.");
-        ensure!(p.expires_at_utc>p.issued_at_utc&&!p.customer_name.trim().is_empty(),"Invalid licence dates or customer.");
+        let p=verify_site_payload(json,PUBLIC_KEY,&self.cloud_id()?,&self.machine_hash,kind)?;
         Ok(LicensePayload{schema_version:1,product:"karivo".into(),license_id:Uuid::parse_str(&p.license_id)?.to_string(),customer_name:p.customer_name,installation_id:self.installation_id()?,issued_at_utc:p.issued_at_utc,valid_from_utc:p.issued_at_utc,expires_at_utc:p.expires_at_utc})
     }
     pub(crate) fn verify_payload(&self,bytes:&[u8])->Result<LicensePayload>{
         let value:Value=serde_json::from_slice(bytes)?;
         if value.get("payloadJson").is_some(){self.verify_site(std::str::from_utf8(bytes)?,"license")}else{crate::licensing::verify_license(bytes,&self.public_key)}
+    }
+}
+
+#[cfg(test)]
+mod site_tests {
+    use super::*;
+    const KEY:&str=include_str!("../tests/site-licenses/public.pem");
+    const VALID:&str=include_str!("../tests/site-licenses/valid.json");
+    #[test]
+    fn node_signed_payloads_are_verified_without_reserialization(){
+        let installation="1".repeat(32);let device="a".repeat(64);
+        let p=verify_site_payload(VALID,KEY,&installation,&device,"license").unwrap();
+        assert_eq!(p.customer_name,r#"QA "Shop" & नमस्ते 😀"#);
+        assert!(verify_site_payload(include_str!("../tests/site-licenses/wrong-product.json"),KEY,&installation,&device,"license").is_err());
+        assert!(verify_site_payload(include_str!("../tests/site-licenses/wrong-device.json"),KEY,&installation,&device,"license").is_err());
+        assert!(verify_site_payload(include_str!("../tests/site-licenses/revocation.json"),KEY,&installation,&device,"license").is_err());
+        assert!(verify_site_payload(include_str!("../tests/site-licenses/revocation.json"),KEY,&installation,&device,"revocation").is_ok());
+        let mut bad:Value=serde_json::from_str(VALID).unwrap();
+        bad["payloadJson"]=json!(bad["payloadJson"].as_str().unwrap().replace("QA","Attacker"));
+        assert!(verify_site_payload(&bad.to_string(),KEY,&installation,&device,"license").is_err());
     }
 }

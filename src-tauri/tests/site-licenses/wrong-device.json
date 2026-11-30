@@ -1,0 +1,15 @@
+{
+  "payload": {
+    "kind": "license",
+    "licenseId": "cccccccccccccccccccccccccccccccc",
+    "customerName": "QA \u0022Shop\u0022 \u0026 \u0928\u092E\u0938\u094D\u0924\u0947 \uD83D\uDE00",
+    "installationId": "11111111111111111111111111111111",
+    "issuedAtUtc": "2026-11-30T00:00:00Z",
+    "expiresAtUtc": "2027-12-01T00:00:00Z",
+    "ownerUsername": null,
+    "deviceId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "productId": "karivo"
+  },
+  "signature": "JHBVJozR1henvlxpxYaHfXIRtcuNFcF9Wu0BGwzBoPQJR/HDk7MOL6mm9gpZqTfdynEDiuWj6QeQvzOxYoI60yjQszYDNqoiOT1YUTg2qvWJT4\u002BNXxkFLJ55yEDwo3V95qtvDv7oH9UumhDE/p/W8zgowb8hFYuVxk95GX\u002BfTv\u002BMN3hM2mqK6VAompYNV3JC6k5IVL56JyhXjgzyRozYVJ0i2YrnX3zsndbZz1xxDiuQWWNuubE4t2Y6moX\u002B1sIxNOwVnKisSTTrlgbYeWtXQnKV7yx0udupTGeP2LhQ7J5VQZSoU\u002By\u002B0RV6tiff5w7tfd6EuR5A1aNYprZJLg9vSQ==",
+  "payloadJson": "{\n  \u0022kind\u0022: \u0022license\u0022,\n  \u0022licenseId\u0022: \u0022cccccccccccccccccccccccccccccccc\u0022,\n  \u0022customerName\u0022: \u0022QA \\u0022Shop\\u0022 \\u0026 \\u0928\\u092E\\u0938\\u094D\\u0924\\u0947 \\uD83D\\uDE00\u0022,\n  \u0022installationId\u0022: \u002211111111111111111111111111111111\u0022,\n  \u0022issuedAtUtc\u0022: \u00222026-11-30T00:00:00Z\u0022,\n  \u0022expiresAtUtc\u0022: \u00222027-12-01T00:00:00Z\u0022,\n  \u0022ownerUsername\u0022: null,\n  \u0022deviceId\u0022: \u0022bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\u0022,\n  \u0022productId\u0022: \u0022karivo\u0022\n}"
+}

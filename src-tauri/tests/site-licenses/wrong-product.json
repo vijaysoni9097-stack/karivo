@@ -1,0 +1,15 @@
+{
+  "payload": {
+    "kind": "license",
+    "licenseId": "cccccccccccccccccccccccccccccccc",
+    "customerName": "QA \u0022Shop\u0022 \u0026 \u0928\u092E\u0938\u094D\u0924\u0947 \uD83D\uDE00",
+    "installationId": "11111111111111111111111111111111",
+    "issuedAtUtc": "2026-11-30T00:00:00Z",
+    "expiresAtUtc": "2027-12-01T00:00:00Z",
+    "ownerUsername": null,
+    "deviceId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "productId": "hisabpro"
+  },
+  "signature": "TsZ\u002BtjsMcFd/QoYmxvF2QHgwRx0RgAZOeSolD4SGGSwVmzLjKd464zmjmYtw4MHsZPfp0o4zV9hm0PcWIztwZjSQufNiUmkRyAl1fuZ/lz9NFYpAEtDx5uwS8G3gqFJtw\u002Bz1Zun2CgMiBI4t9RHo0nt7kjwS/fF39f6/85bAInCe94VtfI3ihKNpztEkjv5ABbV3BV8d2JFNLnpOcqG1guA3GC89UwnA2x4d9GCWIQtsoMu8AVQhfdKEeFa9P8fEwIUUUFF0CPLaowTXjHzaHhu8Gu7di\u002BTyOqyMGVHhlBdNK6zOcEE1XT97T6VBtJkfuqsqVrT7CZLHquExvj\u002BpEA==",
+  "payloadJson": "{\n  \u0022kind\u0022: \u0022license\u0022,\n  \u0022licenseId\u0022: \u0022cccccccccccccccccccccccccccccccc\u0022,\n  \u0022customerName\u0022: \u0022QA \\u0022Shop\\u0022 \\u0026 \\u0928\\u092E\\u0938\\u094D\\u0924\\u0947 \\uD83D\\uDE00\u0022,\n  \u0022installationId\u0022: \u002211111111111111111111111111111111\u0022,\n  \u0022issuedAtUtc\u0022: \u00222026-11-30T00:00:00Z\u0022,\n  \u0022expiresAtUtc\u0022: \u00222027-12-01T00:00:00Z\u0022,\n  \u0022ownerUsername\u0022: null,\n  \u0022deviceId\u0022: \u0022aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\u0022,\n  \u0022productId\u0022: \u0022hisabpro\u0022\n}"
+}
