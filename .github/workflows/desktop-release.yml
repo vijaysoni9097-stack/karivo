@@ -50,7 +50,7 @@ jobs:
           app=src-tauri/target/release/bundle/macos/Karivo.app
           codesign --force --deep --sign - "$app"
           codesign --verify --deep --strict "$app"
-          lipo -verify_arch arm64 "$app/Contents/MacOS/karivo"
+          lipo "$app/Contents/MacOS/karivo" -verify_arch arm64
           mkdir -p release
           ditto -c -k --sequesterRsrc --keepParent "$app" release/Karivo-0.8.1-mac-arm64.zip
       - name: Verify Windows installer and startup
