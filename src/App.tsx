@@ -402,7 +402,7 @@ export default function App() {
               </button>
             </div>
             <div className="version">
-              KARIVO <span>v0.8.0 · Development build</span>
+              KARIVO <span>v0.8.1 · Development build</span>
             </div>
           </div>
         </aside>
