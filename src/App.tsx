@@ -403,7 +403,7 @@ export default function App() {
               </button>
             </div>
             <div className="version">
-              KARIVO <span>v0.8.1 · Development build</span>
+              KARIVO <span>v0.8.2</span>
             </div>
           </div>
         </aside>
@@ -768,7 +768,7 @@ function Auth({
             <Database size={16} />
             <p>
               Your working records are saved on this computer.
-              <br />A Google account is only needed for future Drive backups.
+              <br />A Google account is only needed for optional Drive backups.
             </p>
           </div>
         </div>
