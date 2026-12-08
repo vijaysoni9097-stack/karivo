@@ -31,7 +31,7 @@ fn protect(value:&str)->Result<String>{Ok(value.to_string())}
 #[cfg(not(target_os="windows"))]
 fn unprotect(value:&str)->Result<String>{Ok(value.to_string())}
 #[cfg(target_os="windows")]
-mod dpapi {
+pub(crate) mod dpapi {
     use super::*;
     use std::{ffi::c_void,ptr};
     #[repr(C)] struct Blob {size:u32,data:*mut u8}

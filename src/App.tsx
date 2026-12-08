@@ -1,3 +1,4 @@
+import { DriveBackupReminder } from './components/DriveBackup';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -453,6 +454,7 @@ export default function App() {
                 <button onClick={() => setRoute('license')}>License & renewal</button>
               </div>
             )}
+          <DriveBackupReminder desktop={isDesktop} token={session.token} />
           {backupError && (
             <div className="backup-error" role="alert">
               <CloudOff size={17} />
@@ -528,6 +530,7 @@ export default function App() {
             {route === 'backups' && (
               <Backups
                 {...props}
+                token={session.token}
                 backup={() => void localBackup()}
                 busy={backupBusy}
                 desktop={isDesktop}

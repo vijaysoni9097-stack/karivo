@@ -295,6 +295,33 @@ fn export_activation_request(app: tauri::AppHandle, db: Db<'_>) -> Result<bool, 
     Ok(true)
 }
 
+type Drive<'a> = State<'a, Mutex<crate::drive_backup::DriveService>>;
+fn drive_authorize(db: &Db<'_>, token: &str) -> Result<(), String> {
+    db.lock().map_err(|_| "The workspace is busy.".to_string())?.db.authorize(token).map_err(|e|e.to_string())
+}
+#[tauri::command(async)]
+fn drive_status(db: Db<'_>, drive: Drive<'_>, token: String) -> Result<crate::drive_backup::DriveStatus,String> {
+    drive_authorize(&db,&token)?;
+    drive.try_lock().map_err(|_|"Google Drive is busy. Try again shortly.".to_string())?.status().map_err(|e|e.to_string())
+}
+#[tauri::command(async)]
+fn connect_drive(db: Db<'_>, drive: Drive<'_>, token: String, passphrase:String) -> Result<(),String> {
+    drive_authorize(&db,&token)?;
+    let service=drive.lock().map_err(|e|e.to_string())?;
+    service.connect(&passphrase).map_err(|e|e.to_string())?;
+    service.run(true,|password|db.lock().map_err(|_|anyhow::anyhow!("The workspace is busy"))?.db.drive_snapshot(password)).map_err(|e|e.to_string())
+}
+#[tauri::command(async)]
+fn backup_to_drive(db: Db<'_>, drive: Drive<'_>, token: String) -> Result<(),String> {
+    drive_authorize(&db,&token)?;
+    drive.lock().map_err(|e|e.to_string())?.run(true,|password|db.lock().map_err(|_|anyhow::anyhow!("The workspace is busy"))?.db.drive_snapshot(password)).map_err(|e|e.to_string())
+}
+#[tauri::command(async)]
+fn disconnect_drive(db: Db<'_>, drive: Drive<'_>, token: String) -> Result<(),String> {
+    drive_authorize(&db,&token)?;
+    drive.lock().map_err(|e|e.to_string())?.disconnect().map_err(|e|e.to_string())
+}
+
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
@@ -312,6 +339,7 @@ pub fn run() {
             } else {
                 app.path().app_data_dir()?
             };
+            app.manage(Mutex::new(crate::drive_backup::DriveService::new(path.join("google-drive"))?));
             let mut licensing = LicenseManager::for_this_computer(&path.join("licensing"))?;
             let _ = licensing.refresh_online();
             app.manage(Mutex::new(DesktopState {
@@ -338,12 +366,18 @@ pub fn run() {
                         let _ = handle.emit("backup-error", error.to_string());
                     }
                 }
+                // Network uploads run without holding the business database lock.
+                let drive=handle.state::<Mutex<crate::drive_backup::DriveService>>();
+                if let Ok(service)=drive.try_lock() {
+                    let _=service.run(false,|password|db.lock().map_err(|_|anyhow::anyhow!("The workspace is busy"))?.db.drive_snapshot(password));
+                }
                 thread::sleep(Duration::from_secs(60));
               }
             });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            drive_status, connect_drive, backup_to_drive, disconnect_drive,
             boot,
             license_status,
             online_license_state,
