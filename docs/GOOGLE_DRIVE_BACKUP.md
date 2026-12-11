@@ -7,7 +7,7 @@ Connect a personal or business Google account once in the application's backup s
 | Application | Owner screen | Drive folder | Recovery file |
 | --- | --- | --- | --- |
 | HisabPro | Backup settings → Your Google Drive | HisabPro Backups | `.db`, compatible with Restore & import |
-| Karivo | Backups & recovery → Google Drive | Karivo Backups | encrypted `.karivo`, compatible with Restore a backup |
+| Karivo | Backups & recovery → Google Drive | Karivo Backups | `.karivo`, compatible with Restore a backup |
 | Preclinic (`opd-1`) | Settings → Your Google Drive backups | Preclinic Backups | encrypted `.preclinic`, restore utility below |
 
 The daily schedule uses the computer's calendar day for HisabPro/Karivo, and the clinic's configured time zone for Preclinic. The first connected backup is due immediately. Failed uploads retry automatically, at most once every 15 minutes. Manual backup can retry sooner.
@@ -55,9 +55,9 @@ For a local developer test, put the downloaded **Karivo Desktop app** JSON at:
 <Karivo application data directory>/google-drive/google-drive-client.json
 ```
 
-For native installer builds, configure repository secrets **KARIVO_GOOGLE_CLIENT_ID** and **KARIVO_GOOGLE_CLIENT_SECRET** from the downloaded JSON's `installed` object. The native build embeds these desktop client identifiers; native OAuth clients are public clients. No customer's refresh token is embedded. The verified desktop workflow supplies these values when present.
+For native installer builds, configure repository secrets **KARIVO_GOOGLE_CLIENT_ID** and **KARIVO_GOOGLE_CLIENT_SECRET** from the downloaded JSON's `installed` object. The native build embeds these desktop client identifiers; native OAuth clients are public clients. No customer's refresh token is embedded. The verified desktop workflow requires both secrets and fails before packaging when either is missing.
 
-Open Backups & recovery → Google Drive, enter a new recovery passphrase of at least 12 characters, then connect your Google account. Keep this passphrase: a backup downloaded from Drive can be restored through the existing `.karivo` restore screen on another computer. The passphrase and refresh token are protected in the source computer's private app data, separately from the business database. Windows also protects the local encryption key with DPAPI; macOS uses private files without opening the login Keychain.
+Connect Google Drive from Backups & recovery. All Karivo Drive and portable backups are unencrypted SQLite snapshots; anyone who can access and download a backup file can read its records. Store backup files only in locations you trust. Restore a `.karivo` file or `.sqlite3` snapshot directly in the app. To migrate an older encrypted `.karivo` file, restore it using the previous Karivo version, then restore that version's unencrypted `.sqlite3` local snapshot in the new version. The refresh token is protected in the source computer's private app data, separately from the business database.
 
 ## Configure Preclinic (`opd-1`)
 

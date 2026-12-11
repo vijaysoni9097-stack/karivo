@@ -27,6 +27,6 @@ Each cash movement shows the party or expense category, bill/reference, amount i
 
 ## Storage and recovery
 
-Opening cash is stored locally in SQLite, included in snapshots and encrypted exports, and recovered with the shop's records. Cash book totals are calculated from saved payments and expenses, rather than stored as a separate mutable balance. Licensed write access and a signed-in session are required to set opening cash; viewing remains available in read-only mode.
+Opening cash is stored locally in SQLite, included in snapshots and unencrypted backup exports, and recovered with the shop's records. Anyone with access to a backup file can read its records; store files securely. Cash book totals are calculated from saved payments and expenses, rather than stored as a separate mutable balance. Licensed write access and a signed-in session are required to set opening cash; viewing remains available in read-only mode.
 
 Opening cash was introduced in schema 4. An existing shop gets a `before-v4-*.sqlite3` recovery copy during that migration; its opening cash is left unset until the owner enters it. Restoring a schema 1–3 backup upgrades it and asks for opening cash if none was recorded. Version 0.6 adds expenses in schema 5 with a further `before-v5-*.sqlite3` safety copy; existing opening cash stays unchanged. Older app versions cannot open schemas newer than they support.

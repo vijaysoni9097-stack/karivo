@@ -231,8 +231,7 @@ mod tests {
         db.conn.execute("DROP TABLE expenses", []).unwrap();
         db.conn.pragma_update(None, "user_version", 4).unwrap();
         let old_archive = root.path().join("schema-four.karivo");
-        db.export_backup(&session.token, &old_archive, "expense recovery passphrase")
-            .unwrap();
+        db.export_backup(&session.token, &old_archive).unwrap();
         drop(db);
         let mut db = Database::open(&path).unwrap();
         let session = db.login("owner", "local-password-123").unwrap();
@@ -253,11 +252,10 @@ mod tests {
         db.cancel_expense(&session.token, &cancelled, "Duplicate rent")
             .unwrap();
         let archive = root.path().join("with-expenses.karivo");
-        db.export_backup(&session.token, &archive, "expense recovery passphrase")
-            .unwrap();
+        db.export_backup(&session.token, &archive).unwrap();
         let mut restored = Database::open(&root.path().join("restored")).unwrap();
         restored
-            .restore_backup(None, &old_archive, "expense recovery passphrase", "RESTORE")
+            .restore_backup(None, &old_archive, "RESTORE")
             .unwrap();
         let session = restored.login("owner", "local-password-123").unwrap();
         assert_eq!(
@@ -278,7 +276,6 @@ mod tests {
             .restore_backup(
                 Some(&session.token),
                 &archive,
-                "expense recovery passphrase",
                 "RESTORE",
             )
             .unwrap();

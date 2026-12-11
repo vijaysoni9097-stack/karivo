@@ -223,17 +223,18 @@ fn records_survive_reopening_but_sessions_do_not() {
 }
 
 #[test]
-fn encrypted_backups_restore_on_a_fresh_installation() {
+fn portable_backups_restore_on_a_fresh_installation_without_a_secret() {
     let mut shop = ShopFixture::new();
     shop.purchase();
     let path = shop._directory.path().join("portable.karivo");
-    shop.db
-        .export_backup(&shop.token, &path, "portable recovery password")
-        .unwrap();
+    shop.db.export_backup(&shop.token, &path).unwrap();
+    assert!(std::fs::read(&path)
+        .unwrap()
+        .starts_with(b"SQLite format 3\0"));
     let target_dir = tempdir().unwrap();
     let mut target = Database::open(target_dir.path()).unwrap();
     target
-        .restore_backup(None, &path, "portable recovery password", "RESTORE")
+        .restore_backup(None, &path, "RESTORE")
         .unwrap();
     let session = target.login("owner", "local-password-123").unwrap();
     let snapshot = target.snapshot(&session.token).unwrap();
@@ -247,28 +248,23 @@ fn restore_replaces_newer_records_and_invalidates_the_session() {
     let mut shop = ShopFixture::new();
     shop.purchase();
     let path = shop._directory.path().join("portable.karivo");
-    shop.db
-        .export_backup(&shop.token, &path, "portable recovery password")
-        .unwrap();
+    shop.db.export_backup(&shop.token, &path).unwrap();
     shop.db
         .add_party(&shop.token, "Created after backup", "")
         .unwrap();
+    let damaged_path = shop._directory.path().join("damaged.karivo");
+    std::fs::write(&damaged_path, b"not a Karivo backup").unwrap();
     assert!(shop
         .db
-        .restore_backup(Some(&shop.token), &path, "wrong password", "RESTORE")
+        .restore_backup(Some(&shop.token), &damaged_path, "RESTORE")
         .is_err());
     assert_eq!(shop.db.snapshot(&shop.token).unwrap().parties.len(), 2);
     assert!(shop
         .db
-        .restore_backup(Some(&shop.token), &path, "portable recovery password", "no")
+        .restore_backup(Some(&shop.token), &path, "no")
         .is_err());
     shop.db
-        .restore_backup(
-            Some(&shop.token),
-            &path,
-            "portable recovery password",
-            "RESTORE",
-        )
+        .restore_backup(Some(&shop.token), &path, "RESTORE")
         .unwrap();
     assert!(shop.db.snapshot(&shop.token).is_err());
     let session = shop.db.login("owner", "local-password-123").unwrap();
@@ -417,12 +413,12 @@ fn interstate_gst_and_encrypted_restore_include_tax_totals() {
     assert_eq!(snapshot.bills[0].total, "30900.00");
     let export = shop._directory.path().join("gst.karivo");
     shop.db
-        .export_backup(&shop.token, &export, "a portable GST archive password")
+        .export_backup(&shop.token, &export)
         .unwrap();
     let target_dir = tempdir().unwrap();
     let mut target = Database::open(target_dir.path()).unwrap();
     target
-        .restore_backup(None, &export, "a portable GST archive password", "RESTORE")
+        .restore_backup(None, &export, "RESTORE")
         .unwrap();
     let session = target.login("owner", "local-password-123").unwrap();
     let recovered = target.snapshot(&session.token).unwrap();
@@ -829,12 +825,12 @@ fn cash_priced_badla_jama_balances_reversals_and_encrypted_restore_reconcile() {
     assert_eq!(rough.jama[0].value, "6000.00");
     let archive = shop._directory.path().join("cash-settlement.karivo");
     shop.db
-        .export_backup(&shop.token, &archive, "portable archive recovery")
+        .export_backup(&shop.token, &archive)
         .unwrap();
     let restored_root = shop._directory.path().join("restored-cash");
     let mut restored = Database::open(&restored_root).unwrap();
     restored
-        .restore_backup(None, &archive, "portable archive recovery", "RESTORE")
+        .restore_backup(None, &archive, "RESTORE")
         .unwrap();
     let session = restored.login("owner", "local-password-123").unwrap();
     let restored_snapshot = restored.snapshot(&session.token).unwrap();
@@ -1047,11 +1043,10 @@ fn entered_rates_work_without_daily_defaults_and_survive_encrypted_restore() {
         .iter()
         .all(|bill| bill.lines[0].rate != "9999.00"));
     let archive = root.path().join("inline-rates.karivo");
-    db.export_backup(&session.token, &archive, "inline rate recovery passphrase")
-        .unwrap();
+    db.export_backup(&session.token, &archive).unwrap();
     let mut restored = Database::open(&root.path().join("restored")).unwrap();
     restored
-        .restore_backup(None, &archive, "inline rate recovery passphrase", "RESTORE")
+        .restore_backup(None, &archive, "RESTORE")
         .unwrap();
     let session = restored.login("owner", "local-password-123").unwrap();
     let after = restored.snapshot(&session.token).unwrap();
@@ -1154,15 +1149,12 @@ fn stock_source_invoices_follow_remaining_fifo_lots_and_survive_restore() {
     assert!(stock.sources[1].bill_id.is_none());
     assert!(stock.sources[1].bill_number.is_none());
     let archive = shop._directory.path().join("stock-sources.karivo");
-    shop.db
-        .export_backup(&shop.token, &archive, "stock source recovery passphrase")
-        .unwrap();
+    shop.db.export_backup(&shop.token, &archive).unwrap();
     let mut restored = Database::open(&shop._directory.path().join("restored-sources")).unwrap();
     restored
         .restore_backup(
             None,
             &archive,
-            "stock source recovery passphrase",
             "RESTORE",
         )
         .unwrap();

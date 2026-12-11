@@ -153,13 +153,14 @@ export default function App() {
   }, [session]);
 
   async function acceptSession(value: Session) {
+    const firstSetup = isDesktop && boot !== null && !boot.initialized;
     const snapshot = await api.snapshot(value.token);
     setData(snapshot);
     setSession(value);
-    setRoute('overview');
+    setRoute(firstSetup ? 'settings' : 'overview');
     if (isDesktop) {
-      const license = await api.licenseStatus();
-      setBoot((previous) => (previous ? { ...previous, license } : previous));
+      setBoot(await api.boot());
+      if (firstSetup) setToast('Shop created. Add your business contact and GST details here.');
     }
   }
   async function licenseChanged(license: LicenseStatus) {
@@ -171,6 +172,13 @@ export default function App() {
       setModal(null);
     }
     if (license.canWrite) setReadOnlyAcknowledged(false);
+    if (license.canWrite && !session) {
+      setToast(
+        current.initialized
+          ? 'License activated. Sign in to your shop to continue.'
+          : 'License activated. Set up your shop to continue.',
+      );
+    }
   }
   function openModal(next: Modal) {
     const readAction =
@@ -289,7 +297,7 @@ export default function App() {
         {modal === 'restore' && (
           <Dialog
             title="Restore an existing shop"
-            subtitle="Recover records from an encrypted Karivo backup."
+            subtitle="Recover records from a Karivo backup."
             onClose={() => setModal(null)}
           >
             <RestoreForm token={null} onRestored={restored} />
@@ -321,10 +329,10 @@ export default function App() {
     stock: ['Record opening stock', 'Bring your existing metal quantities into Karivo.'],
     payment: ['Record payment', 'Settle an outstanding bill.'],
     export: [
-      'Export encrypted backup',
-      'A portable recovery copy for a pendrive or chosen folder.',
+      'Export backup',
+      'A portable copy for a pendrive or chosen folder.',
     ],
-    restore: ['Restore a backup', 'Recover records from an encrypted .karivo archive.'],
+    restore: ['Restore a backup', 'Recover records from a Karivo .karivo backup.'],
     editParty: [
       'Edit customer / supplier',
       'Change the name, phone number, address or GST details.',

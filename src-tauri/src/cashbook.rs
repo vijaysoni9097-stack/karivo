@@ -165,11 +165,10 @@ mod tests {
             1
         );
         let archive = root.path().join("cashbook.karivo");
-        db.export_backup(&session.token, &archive, "cashbook recovery passphrase")
-            .unwrap();
+        db.export_backup(&session.token, &archive).unwrap();
         let mut restored = Database::open(&root.path().join("restored")).unwrap();
         restored
-            .restore_backup(None, &archive, "cashbook recovery passphrase", "RESTORE")
+            .restore_backup(None, &archive, "RESTORE")
             .unwrap();
         let session = restored.login("owner", "test-password-123").unwrap();
         assert_eq!(

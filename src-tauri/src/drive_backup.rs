@@ -43,7 +43,7 @@ impl Default for DriveState {
             last_success: None,
             last_attempt: None,
             folder_id: None,
-            message: "Connect your Google Drive for daily encrypted backups.".into(),
+            message: "Connect your Google Drive for daily backups.".into(),
         }
     }
 }
@@ -59,7 +59,6 @@ struct Credential {
     refresh_token: String,
     client_id: String,
     client_secret: String,
-    passphrase: String,
 }
 #[derive(Clone, Debug)]
 pub struct RemoteBackup {
@@ -148,7 +147,10 @@ impl DriveService {
         private_file(&self.root.join("state.json"), &serde_json::to_vec(state)?)
     }
     pub fn status(&self) -> Result<DriveStatus> {
-        let state = self.state()?;
+        let mut state = self.state()?;
+        if !state.connected && !self.oauth_configured() {
+            state.message = "Google Drive is not configured in this build. Add the Karivo Google Drive OAuth client credentials, then rebuild the app.".into();
+        }
         let reminder = needs_reminder(&state, Utc::now());
         Ok(DriveStatus {
             state,
@@ -189,7 +191,15 @@ impl DriveService {
             .map_err(|_| {
                 anyhow::anyhow!("Reconnect Google Drive: credentials could not be read.")
             })?;
-        Ok(serde_json::from_slice(&plain)?)
+        let mut value: Value = serde_json::from_slice(&plain)?;
+        let had_legacy_passphrase = value
+            .as_object_mut()
+            .is_some_and(|credential| credential.remove("passphrase").is_some());
+        let credential: Credential = serde_json::from_value(value)?;
+        if had_legacy_passphrase {
+            self.save_credential(&credential)?;
+        }
+        Ok(credential)
     }
     fn save_credential(&self, c: &Credential) -> Result<()> {
         let cipher = Aes256Gcm::new_from_slice(&self.key()?)
@@ -213,8 +223,14 @@ impl DriveService {
         ensure!(result.status().is_success(),"Google Drive access could not be renewed. Connect to the internet or reconnect your Google account.");
         Ok(result.json()?)
     }
-    pub fn connect(&self, passphrase: &str) -> Result<()> {
-        ensure!((12..=256).contains(&passphrase.len()),"Use a backup recovery passphrase between 12 and 256 characters. Keep it safe to restore your Drive backups.");
+    fn oauth_configured(&self) -> bool {
+        self.root.join("google-drive-client.json").exists()
+            || (!option_env!("KARIVO_GOOGLE_CLIENT_ID").unwrap_or("").is_empty()
+                && !option_env!("KARIVO_GOOGLE_CLIENT_SECRET")
+                    .unwrap_or("")
+                    .is_empty())
+    }
+    pub fn connect(&self) -> Result<()> {
         let configured = self.root.join("google-drive-client.json");
         let (client_id, client_secret) = if configured.exists() {
             let v: Value = serde_json::from_slice(&fs::read(configured)?)?;
@@ -238,7 +254,10 @@ impl DriveService {
                     .to_string(),
             )
         };
-        ensure!(!client_id.is_empty()&&!client_secret.is_empty(),"Google Drive is not configured in this build. Ask Engineer Square to complete the Google Drive setup guide.");
+        ensure!(
+            !client_id.is_empty() && !client_secret.is_empty(),
+            "Google Drive is not configured in this build. Add KARIVO_GOOGLE_CLIENT_ID and KARIVO_GOOGLE_CLIENT_SECRET to the desktop build, or place google-drive-client.json in the Karivo google-drive data folder."
+        );
         let listener = TcpListener::bind("127.0.0.1:0")?;
         listener.set_nonblocking(true)?;
         let redirect = format!("http://127.0.0.1:{}/", listener.local_addr()?.port());
@@ -334,12 +353,11 @@ impl DriveService {
                 .as_str()
                 .context("Google did not grant offline access. Reconnect and allow Drive backups.")?
                 .into(),
-            passphrase: passphrase.into(),
         })?;
         self.save(&DriveState {
             backup_set: self.state()?.backup_set,
             connected: true,
-            message: "Google Drive connected. Daily encrypted backups are enabled.".into(),
+            message: "Google Drive connected. Daily backups are enabled.".into(),
             ..DriveState::default()
         })
     }
@@ -420,7 +438,7 @@ impl DriveService {
         }
         Ok(())
     }
-    pub fn run(&self, force: bool, snapshot: impl FnOnce(&str) -> Result<Vec<u8>>) -> Result<()> {
+    pub fn run(&self, force: bool, snapshot: impl FnOnce() -> Result<Vec<u8>>) -> Result<()> {
         let mut state = self.state()?;
         let now = Utc::now();
         if !state.connected
@@ -450,7 +468,7 @@ impl DriveService {
                 credential.refresh_token = refresh.into();
                 self.save_credential(&credential)?;
             }
-            let bytes = snapshot(&credential.passphrase)?;
+            let bytes = snapshot()?;
             let size = bytes.len();
             let checksum = format!("{:x}", Md5::digest(&bytes));
             let today = Local::now().format("%Y-%m-%d").to_string();
@@ -585,7 +603,6 @@ mod tests {
             client_id: "fake-client".into(),
             client_secret: "fake-secret".into(),
             refresh_token: "synthetic-refresh-token".into(),
-            passphrase: "Synthetic backup recovery".into(),
         };
         service.save_credential(&c).unwrap();
         assert_eq!(service.credential().unwrap().refresh_token, c.refresh_token);
@@ -603,7 +620,7 @@ mod tests {
         assert!(!service.status().unwrap().state.connected);
         assert!(!service.root.join("credential.encrypted").exists());
         service
-            .run(false, |_| {
+            .run(false, || {
                 panic!("Disconnected backups must not snapshot or upload")
             })
             .unwrap();

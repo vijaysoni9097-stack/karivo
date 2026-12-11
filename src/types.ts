@@ -306,8 +306,8 @@ export interface Api {
   voidBill(token: string, id: string, reason: string): Promise<void>;
   addOpeningStock(token: string, input: LineInput, note: string): Promise<void>;
   localBackup(token: string): Promise<void>;
-  exportBackup(token: string, password: string): Promise<boolean>;
-  restoreBackup(password: string, confirmation: string, token: string | null): Promise<boolean>;
+  exportBackup(token: string): Promise<boolean>;
+  restoreBackup(confirmation: string, token: string | null): Promise<boolean>;
   restoreLocal(token: string, id: string, confirmation: string): Promise<void>;
   printBill(token: string): Promise<void>;
 }

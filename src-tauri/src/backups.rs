@@ -1,16 +1,9 @@
 use crate::database::{audit, id, now, Database};
-use aes_gcm::{
-    aead::{Aead, KeyInit, Payload},
-    Aes256Gcm, Nonce,
-};
 use anyhow::{ensure, Context, Result};
-use argon2::Argon2;
-use rand::{rngs::OsRng, RngCore};
 use rusqlite::{backup::Backup as SqliteBackup, params, Connection, OpenFlags};
 use std::{fs, io::Write, path::Path, time::Duration};
 use tempfile::NamedTempFile;
 
-const MAGIC: &[u8; 8] = b"KARIVO01";
 const MAX_BACKUP: u64 = 256 * 1024 * 1024;
 
 fn validate_database(path: &Path) -> Result<()> {
@@ -186,59 +179,8 @@ fn validate_database(path: &Path) -> Result<()> {
     Ok(())
 }
 
-fn encrypt(bytes: &[u8], password: &str) -> Result<Vec<u8>> {
-    ensure!(
-        password.len() >= 12 && password.len() <= 256,
-        "Use a backup passphrase between 12 and 256 characters."
-    );
-    let mut salt = [0_u8; 16];
-    let mut nonce = [0_u8; 12];
-    OsRng.fill_bytes(&mut salt);
-    OsRng.fill_bytes(&mut nonce);
-    let mut key = [0_u8; 32];
-    Argon2::default()
-        .hash_password_into(password.as_bytes(), &salt, &mut key)
-        .map_err(|_| anyhow::anyhow!("Could not protect the backup."))?;
-    let mut header = MAGIC.to_vec();
-    header.extend_from_slice(&salt);
-    header.extend_from_slice(&nonce);
-    let cipher = Aes256Gcm::new_from_slice(&key)
-        .map_err(|_| anyhow::anyhow!("Could not protect the backup."))?;
-    let encrypted = cipher
-        .encrypt(
-            Nonce::from_slice(&nonce),
-            Payload {
-                msg: bytes,
-                aad: &header,
-            },
-        )
-        .map_err(|_| anyhow::anyhow!("Could not encrypt the backup."))?;
-    header.extend(encrypted);
-    Ok(header)
-}
-
-fn decrypt(bytes: &[u8], password: &str) -> Result<Vec<u8>> {
-    ensure!(
-        password.len() <= 256 && bytes.len() >= 52 && &bytes[..8] == MAGIC,
-        "Choose a valid Karivo encrypted backup."
-    );
-    let mut key = [0_u8; 32];
-    Argon2::default()
-        .hash_password_into(password.as_bytes(), &bytes[8..24], &mut key)
-        .map_err(|_| anyhow::anyhow!("Could not read the backup."))?;
-    let cipher = Aes256Gcm::new_from_slice(&key)
-        .map_err(|_| anyhow::anyhow!("Could not read the backup."))?;
-    cipher
-        .decrypt(
-            Nonce::from_slice(&bytes[24..36]),
-            Payload {
-                msg: &bytes[36..],
-                aad: &bytes[..36],
-            },
-        )
-        .map_err(|_| {
-            anyhow::anyhow!("Incorrect passphrase or damaged backup. No records were changed.")
-        })
+fn is_sqlite_backup(bytes: &[u8]) -> bool {
+    bytes.starts_with(b"SQLite format 3\0")
 }
 
 impl Database {
@@ -356,14 +298,11 @@ impl Database {
         Ok(removed)
     }
 
-    pub(crate) fn drive_snapshot(&self, password: &str) -> Result<Vec<u8>> {
+    pub(crate) fn drive_snapshot(&self) -> Result<Vec<u8>> {
         let temp = NamedTempFile::new_in(&self.root)?;
         self.snapshot_file(temp.path())?;
         ensure!(fs::metadata(temp.path())?.len() <= MAX_BACKUP, "This database exceeds the 256 MB backup limit.");
-        let original = fs::read(temp.path())?;
-        let encrypted = encrypt(&original, password)?;
-        ensure!(decrypt(&encrypted, password)? == original, "Backup verification failed.");
-        Ok(encrypted)
+        fs::read(temp.path()).context("Could not read the verified Drive backup.")
     }
 
     pub fn manual_local_backup(&mut self, token: &str) -> Result<()> {
@@ -371,7 +310,7 @@ impl Database {
         self.create_local_backup()
     }
 
-    pub fn export_backup(&mut self, token: &str, destination: &Path, password: &str) -> Result<()> {
+    pub fn export_backup(&mut self, token: &str, destination: &Path) -> Result<()> {
         self.authorize(token)?;
         let temp = NamedTempFile::new_in(&self.root)?;
         self.snapshot_file(temp.path())?;
@@ -379,28 +318,23 @@ impl Database {
             fs::metadata(temp.path())?.len() <= MAX_BACKUP,
             "This database exceeds the 256 MB backup limit of this build."
         );
-        let encrypted = encrypt(&fs::read(temp.path())?, password)?;
-        // Read-back verification checks authentication before a file is offered
-        // as a successful backup. Destination replacement is never implicit.
-        ensure!(
-            decrypt(&encrypted, password)? == fs::read(temp.path())?,
-            "Backup verification failed."
-        );
+        let snapshot = fs::read(temp.path())?;
         let parent = destination
             .parent()
             .context("Choose a backup destination.")?;
         let mut output = NamedTempFile::new_in(parent)?;
-        output.write_all(&encrypted)?;
+        output.write_all(&snapshot)?;
         output.as_file().sync_all()?;
         ensure!(
-            fs::read(output.path())? == encrypted,
+            fs::read(output.path())? == snapshot && is_sqlite_backup(&snapshot),
             "Backup write verification failed."
         );
+        validate_database(output.path())?;
         output
             .persist_noclobber(destination)
             .context("Could not save backup. Choose a new filename and check free space.")?;
         self.conn.execute(
-            "INSERT INTO backups VALUES (?1,?2,?3,'export',1)",
+            "INSERT INTO backups VALUES (?1,?2,?3,'export',0)",
             params![id(), now(), destination.to_string_lossy()],
         )?;
         Ok(())
@@ -410,7 +344,6 @@ impl Database {
         &mut self,
         token: Option<&str>,
         source: &Path,
-        password: &str,
         confirmation: &str,
     ) -> Result<()> {
         ensure!(
@@ -421,13 +354,16 @@ impl Database {
             self.authorize(token.unwrap_or(""))?;
         }
         ensure!(
-            fs::metadata(source)?.len() <= MAX_BACKUP + 64,
+            fs::metadata(source)?.len() <= MAX_BACKUP,
             "The selected backup is too large."
         );
-        let bytes = decrypt(&fs::read(source)?, password)?;
+        let source_bytes = fs::read(source)?;
+        ensure!(is_sqlite_backup(&source_bytes), "Choose a valid Karivo backup.");
+        let bytes = source_bytes;
         let mut temporary = NamedTempFile::new_in(&self.root)?;
         temporary.write_all(&bytes)?;
         temporary.as_file().sync_all()?;
+        validate_database(temporary.path())?;
         self.replace_from_snapshot(temporary.path())
     }
 
@@ -677,20 +613,26 @@ mod tests {
         assert!(protected.exists() && old.is_symlink());
     }
     #[test]
-    fn encrypted_archive_rejects_wrong_password_and_tampering() {
-        let password = "a long recovery passphrase";
-        let mut encrypted = encrypt(b"precious shop records", password).unwrap();
-        assert_eq!(
-            decrypt(&encrypted, password).unwrap(),
-            b"precious shop records"
-        );
-        assert!(decrypt(&encrypted, "wrong password").is_err());
-        let last = encrypted.len() - 1;
-        encrypted[last] ^= 1;
-        assert!(decrypt(&encrypted, password).is_err());
+    fn portable_export_is_unencrypted_sqlite_and_restores_without_a_secret() {
+        let directory = tempfile::tempdir().unwrap();
+        let source_root = directory.path().join("source");
+        let mut source = Database::open(&source_root).unwrap();
+        let session = source.setup("Export shop", "owner", "local-password-123").unwrap();
+        let archive = directory.path().join("export.karivo");
+        source.export_backup(&session.token, &archive).unwrap();
+        assert!(is_sqlite_backup(&fs::read(&archive).unwrap()));
+        assert!(!source.snapshot(&session.token).unwrap().backups[0].encrypted);
+
+        let destination_root = directory.path().join("destination");
+        let mut destination = Database::open(&destination_root).unwrap();
+        destination
+            .restore_backup(None, &archive, "RESTORE")
+            .unwrap();
+        assert_eq!(destination.boot().unwrap().shop_name.as_deref(), Some("Export shop"));
+        assert!(destination.login("owner", "local-password-123").is_ok());
     }
     #[test]
-    fn version_one_encrypted_archive_is_upgraded_before_restoring() {
+    fn version_one_sqlite_backup_is_upgraded_before_restoring() {
         let directory = tempfile::tempdir().unwrap();
         let mut current = Database::open(&directory.path().join("current")).unwrap();
         current
@@ -715,16 +657,11 @@ mod tests {
             .execute("INSERT INTO users VALUES (1,'owner',?1)", [hash])
             .unwrap();
         drop(legacy);
-        let encrypted = encrypt(
-            &fs::read(&legacy_file).unwrap(),
-            "portable archive recovery",
-        )
-        .unwrap();
         let archive = directory.path().join("legacy.karivo");
-        fs::write(&archive, encrypted).unwrap();
+        fs::copy(&legacy_file, &archive).unwrap();
         let mut restored = Database::open(&directory.path().join("restored")).unwrap();
         restored
-            .restore_backup(None, &archive, "portable archive recovery", "RESTORE")
+            .restore_backup(None, &archive, "RESTORE")
             .unwrap();
         let session = restored.login("owner", "local-password-123").unwrap();
         let snapshot = restored.snapshot(&session.token).unwrap();

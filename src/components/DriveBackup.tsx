@@ -8,9 +8,15 @@ type Status = {
   message: string;
 };
 function useDrive(desktop: boolean, token: string) {
-  const [status, setStatus] = useState<Status | null>(null);
+  const [status, setStatus] = useState<Status | null>(null), [error, setError] = useState('');
   const refresh = async () => {
-    if (desktop) setStatus(await invoke<Status>('drive_status', { token }));
+    if (!desktop) return;
+    try {
+      setStatus(await invoke<Status>('drive_status', { token }));
+      setError('');
+    } catch (cause) {
+      setError(String(cause instanceof Error ? cause.message : cause));
+    }
   };
   useEffect(() => {
     if (!desktop) return;
@@ -18,9 +24,14 @@ function useDrive(desktop: boolean, token: string) {
     const check = () => {
       void invoke<Status>('drive_status', { token })
         .then((s) => {
-          if (active) setStatus(s);
+          if (active) {
+            setStatus(s);
+            setError('');
+          }
         })
-        .catch(() => {});
+        .catch((cause) => {
+          if (active) setError(String(cause instanceof Error ? cause.message : cause));
+        });
     };
     check();
     const timer = setInterval(check, 60000);
@@ -29,7 +40,7 @@ function useDrive(desktop: boolean, token: string) {
       clearInterval(timer);
     };
   }, [desktop, token]);
-  return { status, refresh };
+  return { status, refresh, statusError: error };
 }
 export function DriveBackupReminder({ desktop, token }: { desktop: boolean; token: string }) {
   const { status } = useDrive(desktop, token);
@@ -41,21 +52,14 @@ export function DriveBackupReminder({ desktop, token }: { desktop: boolean; toke
   ) : null;
 }
 export function DriveBackupCard({ desktop, token }: { desktop: boolean; token: string }) {
-  const { status, refresh } = useDrive(desktop, token);
-  const [busy, setBusy] = useState(false),
-    [error, setError] = useState(''),
-    [passphrase, setPassphrase] = useState('');
+  const { status, refresh, statusError } = useDrive(desktop, token);
+  const [busy, setBusy] = useState(false), [error, setError] = useState('');
   async function call(command: string) {
     if (busy || !desktop) return;
     setBusy(true);
     setError('');
-    const recovery = passphrase;
-    setPassphrase('');
     try {
-      await invoke(command, {
-        token,
-        ...(command === 'connect_drive' ? { passphrase: recovery } : {}),
-      });
+      await invoke(command, { token });
     } catch (e) {
       setError(String(e));
     } finally {
@@ -71,8 +75,8 @@ export function DriveBackupCard({ desktop, token }: { desktop: boolean; token: s
       <span className="badge success">Your Google account</span>
       <h2>Google Drive</h2>
       <p>
-        Encrypted daily backups while Karivo and this computer are running. Keep the latest two
-        backup days. A failed upload keeps the most recent existing recovery copy.
+        Daily backups while Karivo and this computer are running. Backups rely on your Google
+        account's Drive access controls and encryption at rest. Keep the latest two backup days.
       </p>
       <p role="status">
         {busy
@@ -82,7 +86,7 @@ export function DriveBackupCard({ desktop, token }: { desktop: boolean; token: s
       {status?.lastSuccess && (
         <small>Last verified backup: {new Date(status.lastSuccess).toLocaleString()}</small>
       )}
-      {error && <p role="alert">{error}</p>}
+      {(error || statusError) && <p role="alert">{error || statusError}</p>}
       {!status?.connected ? (
         <form
           onSubmit={(e) => {
@@ -90,20 +94,14 @@ export function DriveBackupCard({ desktop, token }: { desktop: boolean; token: s
             void call('connect_drive');
           }}
         >
-          <label>
-            Backup recovery passphrase
-            <input
-              type="password"
-              autoComplete="new-password"
-              minLength={12}
-              maxLength={256}
-              required
-              value={passphrase}
-              disabled={busy || !desktop}
-              onChange={(e) => setPassphrase(e.target.value)}
-            />
-          </label>
-          <button className="button primary" disabled={busy || !desktop}>
+          <button
+            className="button primary"
+            disabled={
+              busy ||
+              !desktop ||
+              status?.message.startsWith('Google Drive is not configured') === true
+            }
+          >
             Connect Google Drive
           </button>
         </form>
@@ -122,8 +120,9 @@ export function DriveBackupCard({ desktop, token }: { desktop: boolean; token: s
         </div>
       )}
       <small>
-        Keep the recovery passphrase safe. Download a .karivo file from Karivo Backups in your
-        Drive, then use Restore a backup. Disconnecting keeps existing backups.
+        Anyone with access to your Google Drive backup can read its records. Download a .karivo
+        file from Karivo Backups in your Drive and restore it in Karivo. USB / chosen-folder
+        backups are also unencrypted. Disconnecting keeps existing Drive backups.
       </small>
     </section>
   );

@@ -150,7 +150,6 @@ fn export_backup(
     app: tauri::AppHandle,
     db: Db<'_>,
     token: String,
-    password: String,
 ) -> Result<bool, String> {
     {
         let guard = db.lock().map_err(|e| e.to_string())?;
@@ -163,7 +162,7 @@ fn export_backup(
     let selected = app
         .dialog()
         .file()
-        .add_filter("Karivo encrypted backup", &["karivo"])
+        .add_filter("Karivo backup", &["karivo"])
         .set_file_name(format!(
             "karivo-{}.karivo",
             chrono::Utc::now().format("%Y%m%d-%H%M%S")
@@ -173,7 +172,7 @@ fn export_backup(
         return Ok(false);
     };
     let path = file.into_path().map_err(|e| e.to_string())?;
-    db_call!(db, Access::Read, export_backup, &token, &path, &password)?;
+    db_call!(db, Access::Read, export_backup, &token, &path)?;
     Ok(true)
 }
 
@@ -182,7 +181,6 @@ fn restore_backup(
     app: tauri::AppHandle,
     db: Db<'_>,
     token: Option<String>,
-    password: String,
     confirmation: String,
 ) -> Result<bool, String> {
     {
@@ -201,7 +199,7 @@ fn restore_backup(
     let Some(file) = app
         .dialog()
         .file()
-        .add_filter("Karivo encrypted backup", &["karivo"])
+        .add_filter("Karivo backup or SQLite snapshot", &["karivo", "sqlite3"])
         .blocking_pick_file()
     else {
         return Ok(false);
@@ -213,7 +211,6 @@ fn restore_backup(
         restore_backup,
         token.as_deref(),
         &path,
-        &password,
         &confirmation
     )?;
     Ok(true)
@@ -305,16 +302,16 @@ fn drive_status(db: Db<'_>, drive: Drive<'_>, token: String) -> Result<crate::dr
     drive.try_lock().map_err(|_|"Google Drive is busy. Try again shortly.".to_string())?.status().map_err(|e|e.to_string())
 }
 #[tauri::command(async)]
-fn connect_drive(db: Db<'_>, drive: Drive<'_>, token: String, passphrase:String) -> Result<(),String> {
+fn connect_drive(db: Db<'_>, drive: Drive<'_>, token: String) -> Result<(),String> {
     drive_authorize(&db,&token)?;
     let service=drive.lock().map_err(|e|e.to_string())?;
-    service.connect(&passphrase).map_err(|e|e.to_string())?;
-    service.run(true,|password|db.lock().map_err(|_|anyhow::anyhow!("The workspace is busy"))?.db.drive_snapshot(password)).map_err(|e|e.to_string())
+    service.connect().map_err(|e|e.to_string())?;
+    service.run(true,||db.lock().map_err(|_|anyhow::anyhow!("The workspace is busy"))?.db.drive_snapshot()).map_err(|e|e.to_string())
 }
 #[tauri::command(async)]
 fn backup_to_drive(db: Db<'_>, drive: Drive<'_>, token: String) -> Result<(),String> {
     drive_authorize(&db,&token)?;
-    drive.lock().map_err(|e|e.to_string())?.run(true,|password|db.lock().map_err(|_|anyhow::anyhow!("The workspace is busy"))?.db.drive_snapshot(password)).map_err(|e|e.to_string())
+    drive.lock().map_err(|e|e.to_string())?.run(true,||db.lock().map_err(|_|anyhow::anyhow!("The workspace is busy"))?.db.drive_snapshot()).map_err(|e|e.to_string())
 }
 #[tauri::command(async)]
 fn disconnect_drive(db: Db<'_>, drive: Drive<'_>, token: String) -> Result<(),String> {
@@ -369,7 +366,7 @@ pub fn run() {
                 // Network uploads run without holding the business database lock.
                 let drive=handle.state::<Mutex<crate::drive_backup::DriveService>>();
                 if let Ok(service)=drive.try_lock() {
-                    let _=service.run(false,|password|db.lock().map_err(|_|anyhow::anyhow!("The workspace is busy"))?.db.drive_snapshot(password));
+                    let _=service.run(false,||db.lock().map_err(|_|anyhow::anyhow!("The workspace is busy"))?.db.drive_snapshot());
                 }
                 thread::sleep(Duration::from_secs(60));
               }

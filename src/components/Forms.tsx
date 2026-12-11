@@ -260,12 +260,9 @@ export function PaymentForm({
 }
 
 export function ExportForm({ token, complete }: FormProps) {
-  const [password, setPassword] = useState('');
-  const [repeat, setRepeat] = useState('');
   const form = useFormAction(async () => {
-    if (password !== repeat) throw new Error('Backup passphrases do not match.');
-    const saved = await api.exportBackup(token, password);
-    if (saved) await complete(async () => {}, 'Encrypted backup exported and verified.');
+    const saved = await api.exportBackup(token);
+    if (saved) await complete(async () => {}, 'Backup exported and verified.');
   });
   return (
     <form className="form-body" onSubmit={form.submit}>
@@ -273,36 +270,11 @@ export function ExportForm({ token, complete }: FormProps) {
       <div className="info-note">
         <Download size={19} />
         <p>
-          Choose a pendrive or another folder in the next step. Keep this passphrase safely: it is
-          needed to restore on a replacement computer.
+          Choose a pendrive or another folder in the next step. This backup is not encrypted, so
+          anyone with access to the file can read your shop records.
         </p>
       </div>
-      <Field
-        label="Backup recovery passphrase"
-        hint="At least 12 characters. This can differ from your login password."
-      >
-        <input
-          type="password"
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          minLength={12}
-          maxLength={256}
-          required
-          autoComplete="new-password"
-        />
-      </Field>
-      <Field label="Confirm passphrase">
-        <input
-          type="password"
-          value={repeat}
-          onChange={(e) => setRepeat(e.target.value)}
-          minLength={12}
-          maxLength={256}
-          required
-          autoComplete="new-password"
-        />
-      </Field>
-      <FormFooter busy={form.busy} label="Choose destination & export" />
+      <FormFooter busy={form.busy} label="Choose destination & save backup" />
     </form>
   );
 }
@@ -316,13 +288,12 @@ export function RestoreForm({
   onRestored: () => Promise<void>;
   localBackupId?: string;
 }) {
-  const [password, setPassword] = useState('');
   const [confirmation, setConfirmation] = useState('');
   const form = useFormAction(async () => {
     if (localBackupId && token) {
       await api.restoreLocal(token, localBackupId, confirmation);
       await onRestored();
-    } else if (await api.restoreBackup(password, confirmation, token)) await onRestored();
+    } else if (await api.restoreBackup(confirmation, token)) await onRestored();
   });
   return (
     <form className="form-body" onSubmit={form.submit}>
@@ -338,18 +309,6 @@ export function RestoreForm({
           </p>
         </div>
       </div>
-      {!localBackupId && (
-        <Field label="Backup recovery passphrase">
-          <input
-            type="password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            maxLength={256}
-            required
-            autoComplete="off"
-          />
-        </Field>
-      )}
       <Field label="Type RESTORE to confirm">
         <input
           value={confirmation}

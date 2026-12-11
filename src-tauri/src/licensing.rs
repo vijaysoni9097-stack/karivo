@@ -705,12 +705,10 @@ mod tests {
             .setup("Backup shop", "owner", "test-password-123")
             .unwrap();
         let archive = root.path().join("shop.karivo");
-        db.export_backup(&session.token, &archive, "portable recovery password")
-            .unwrap();
+        db.export_backup(&session.token, &archive).unwrap();
         db.restore_backup(
             Some(&session.token),
             &archive,
-            "portable recovery password",
             "RESTORE",
         )
         .unwrap();

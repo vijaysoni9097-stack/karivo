@@ -37,6 +37,14 @@ jobs:
         run: npm test
       - name: Verify native business and licensing rules
         run: cargo test --locked --manifest-path src-tauri/Cargo.toml --no-default-features
+      - name: Require Google Drive OAuth credentials
+        shell: bash
+        env:
+          KARIVO_GOOGLE_CLIENT_ID: ${{ secrets.KARIVO_GOOGLE_CLIENT_ID }}
+          KARIVO_GOOGLE_CLIENT_SECRET: ${{ secrets.KARIVO_GOOGLE_CLIENT_SECRET }}
+        run: |
+          test -n "$KARIVO_GOOGLE_CLIENT_ID" || { echo "KARIVO_GOOGLE_CLIENT_ID is required to build a working Google Drive-enabled installer."; exit 1; }
+          test -n "$KARIVO_GOOGLE_CLIENT_SECRET" || { echo "KARIVO_GOOGLE_CLIENT_SECRET is required to build a working Google Drive-enabled installer."; exit 1; }
       - name: Build native package
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'

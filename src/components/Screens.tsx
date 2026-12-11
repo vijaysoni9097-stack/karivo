@@ -875,21 +875,21 @@ export function Backups({
           <div className="backup-icon gold-bg">
             <Download size={23} />
           </div>
-          <span className="badge success">Encrypted & portable</span>
+          <span className="badge muted">Portable backup</span>
           <h2>USB / chosen folder</h2>
           <p>
-            Save an encrypted .karivo archive to a pendrive or another folder. Use your recovery
-            passphrase to restore on Windows or Mac.
+            Save a .karivo backup to a pendrive or another folder. Restore the file directly in
+            Karivo.
           </p>
           <div className="backup-detail">
             <ShieldCheck size={15} />
-            Protected with your backup passphrase
+            Anyone with the file can read its records
           </div>
           <button className="button primary" disabled={!desktop} onClick={() => open('export')}>
             <Download size={16} />
-            Export encrypted backup
+            Export backup
           </button>
-          <small>Keep your passphrase somewhere safe, away from the backup.</small>
+          <small>Store the file somewhere private and secure.</small>
         </section>
         <DriveBackupCard desktop={desktop} token={token} />
       </div>
@@ -901,8 +901,8 @@ export function Backups({
           <div>
             <h2>Restore a backup</h2>
             <p>
-              Replace current records with an encrypted Karivo archive. A local safety snapshot is
-              created first.
+              Replace current records with a Karivo backup. A local safety snapshot is created
+              first.
             </p>
           </div>
         </div>
@@ -939,7 +939,11 @@ export function Backups({
                     <td>{b.kind === 'local' ? 'Local snapshot' : 'Portable export'}</td>
                     <td>
                       <span className={`badge ${b.encrypted ? 'success' : 'muted'}`}>
-                        {b.encrypted ? 'Encrypted' : 'Local only'}
+                        {b.encrypted
+                          ? 'Encrypted'
+                          : b.kind === 'local'
+                            ? 'Local only'
+                            : 'Unencrypted'}
                       </span>
                     </td>
                     <td className="path-cell" title={b.path}>
@@ -955,7 +959,7 @@ export function Backups({
                           Restore snapshot
                         </button>
                       ) : (
-                        'Use encrypted restore'
+                        'Choose backup to restore'
                       )}
                     </td>
                   </tr>

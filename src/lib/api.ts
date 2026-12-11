@@ -29,9 +29,8 @@ const nativeApi: Api = {
   voidBill: (token, id, reason) => invoke('void_bill', { token, id, reason }),
   addOpeningStock: (token, input, note) => invoke('add_opening_stock', { token, input, note }),
   localBackup: (token) => invoke('local_backup', { token }),
-  exportBackup: (token, password) => invoke('export_backup', { token, password }),
-  restoreBackup: (password, confirmation, token) =>
-    invoke('restore_backup', { token, password, confirmation }),
+  exportBackup: (token) => invoke('export_backup', { token }),
+  restoreBackup: (confirmation, token) => invoke('restore_backup', { token, confirmation }),
   restoreLocal: (token, id, confirmation) =>
     invoke('restore_local_snapshot', { token, id, confirmation }),
   printBill: (token) => invoke('print_bill', { token }),

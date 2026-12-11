@@ -9,7 +9,7 @@ All three applications passed real Google OAuth, refresh-token exchange and a re
 | Application | Actual implementation exercised | Verified recovery |
 | --- | --- | --- |
 | HisabPro | Infrastructure OAuth, SQLite snapshot and Drive worker | Downloaded bytes match; SQLite integrity and synthetic marker checked |
-| Karivo | Rust Drive service and encrypted backup export | Downloaded bytes match; actual restore into an empty test workspace; synthetic shop/login checked |
+| Karivo | Rust Drive service and then-encrypted backup export | Downloaded bytes match; actual restore into an empty test workspace; synthetic shop/login checked |
 | Preclinic (`opd-1`) | FastAPI admin connect/callback and backup endpoints | Encrypted download decrypted; actual restore into an empty database; synthetic clinic and document bytes checked |
 
 The test folders are named **Engineer Square QA - HisabPro (synthetic test)**, **Engineer Square QA - Karivo (synthetic test)** and **Engineer Square QA - Preclinic (synthetic test)** in the approved account's Drive. Customer accounts create their own separate folders when connected.
@@ -25,5 +25,7 @@ Google Cloud Audience was visibly confirmed as **External / In production** on 9
 The privacy change passed the website production build, including lint and TypeScript checks. A concurrent website update committed it as `31cf353` and published the live page. This session's additional CLI deploy attempt reported a 100 MB upload limit; it was not retried because the intended policy was already live. No installer download links were changed by this session.
 
 These checks validate the actual source implementations. The existing HisabPro 1.0.6 and Karivo 0.8.2 Windows/Mac package pairs were built before OAuth credentials were supplied. Configure the documented GitHub build secrets and rebuild both native platforms before distributing configured installers. The live Preclinic deployment and public installer download links were not replaced by these tests.
+
+On 11 December 2026, Karivo Drive backups changed to unencrypted SQLite snapshots protected by Google Drive account access controls; new restores no longer need a recovery phrase. USB / chosen-folder exports remain encrypted. The 9 December test above documents the previous encrypted Drive format.
 
 See [GOOGLE_DRIVE_BACKUP.md](GOOGLE_DRIVE_BACKUP.md) for credential configuration, customer connection, retention, offline reminders and restore instructions.

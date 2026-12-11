@@ -62,7 +62,7 @@ Existing output files are never overwritten. Choose a new filename for each issu
 
 The installation ID combines a hash of the operating system's machine identity with a random local installation nonce. A different computer or newly created installation store produces a different ID. The raw machine identity is neither shown in the UI nor written to activation requests, and nothing is uploaded.
 
-Activation records and consumed license IDs are stored atomically in `licensing/activation.sqlite3`, separately from `karivo.sqlite3`. Normal shop snapshots and encrypted business exports contain no activation state. Restoring an old shop backup cannot reset consumption or expiry, and restoring shop data to a replacement computer requires a new license for that computer.
+Activation records and consumed license IDs are stored atomically in `licensing/activation.sqlite3`, separately from `karivo.sqlite3`. Normal shop snapshots and business exports contain no activation state. Restoring an old shop backup cannot reset consumption or expiry, and restoring shop data to a replacement computer requires a new license for that computer.
 
 A normal reinstall that keeps the application-data folder retains activation. Deleting the licensing folder, reinstalling the OS, or replacing hardware/OS identity may require a new issuer file. Do not delete licensing state as routine troubleshooting.
 

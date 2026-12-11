@@ -224,7 +224,22 @@ function OnlineActivation({onChanged}:{onChanged:(s:LicenseStatus)=>Promise<void
   const [state,setState]=useState<Online|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[code,setCode]=useState('');
   useEffect(()=>{invoke<Online>('online_license_state').then(setState).catch(e=>setError(String(e)));},[]);
   async function call(action:string,args?:Record<string,unknown>){
-    setBusy(true);setError('');try{const next=await invoke<Online>(action,args);setState(next);await onChanged(next.licence);}catch(e){setError(String(e));}finally{setBusy(false);}
+    setBusy(true);
+    setError('');
+    try {
+      const next = await invoke<Online>(action, args);
+      setState(next);
+      await onChanged(next.licence);
+      if (action === 'activate_online' && !next.licence.canWrite) {
+        setError(
+          'The code was submitted, but this computer is not active yet. Use “Check approval / renewal” or contact Engineer Square.',
+        );
+      }
+    } catch (cause) {
+      setError(String(cause));
+    } finally {
+      setBusy(false);
+    }
   }
   return <section className="panel" style={{margin:'20px 0',padding:24}}><h2>Website activation &amp; renewal</h2>
     <p>Register this computer with Engineer Square, then enter the five-digit code our team sends you.</p>

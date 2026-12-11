@@ -2,7 +2,7 @@
 
 An offline desktop application for buying and selling gold and silver, with a website-style interface. Built with **Tauri 2, React, TypeScript, Rust, and SQLite**.
 
-**Status: v0.8.0 development build.** Local trading, customer details, temporary receipts, genuine GST bills, and offline one-year USB license activation are implemented. Google Drive uploads, Windows verification, and production release preparation remain outstanding.
+**Status: v0.8.0 development build.** Local trading, customer details, temporary receipts, genuine GST bills, online/USB license activation, and Google Drive backup are implemented. Google Drive requires OAuth client credentials in the desktop build; production release preparation remains outstanding.
 
 ## Confirmed scope
 
@@ -13,7 +13,7 @@ An offline desktop application for buying and selling gold and silver, with a we
 - Sales, purchases, customer/supplier balances, payments, stock, and printable bills.
 - One-time opening cash and a daily cash book showing cash received, cash paid, and closing cash.
 - Shop expenses with suggested/custom categories, date filtering, and automatic cash-book deductions for expenses paid in cash.
-- Automatic local backups every 3 hours, planned Google Drive uploads, and manual backup to a USB drive.
+- Automatic local backups every 3 hours, daily Google Drive backups, and manual backup to a USB drive.
 - Restore from a backup after data loss or computer replacement.
 
 Example: **10 g × 50% purity = 5 g fine**. At an entered rate of **₹6,000 per fine gram**, the metal value is **₹30,000**.
@@ -44,6 +44,7 @@ Stop the standalone browser server before running `npm run desktop`; the desktop
 ## Implemented
 
 - Fully offline, installation-bound one-year licenses, activation requests, USB import, renewal, duplicate-import rejection, and read-only access after expiry.
+- First-time website registration and online activation, followed by shop setup and business settings.
 - First-run setup, local owner login with Argon2 password hashing, and sign-out.
 - Opening cash during first-run setup, plus a date-selectable Cash book with daily opening/closing cash, actual cash receipts/payments, running balances, and carry-forward. Existing shops enter opening cash once from Cash book. See [cash book](docs/CASH_BOOK.md).
 - Expenses for AC, Fan, Rent, Salaries, Tea, Snacks and custom categories, with amount, date, mode, payee, notes, filtered totals, audited cancellation, and cash-book integration. See [expenses](docs/EXPENSES.md).
@@ -61,16 +62,17 @@ Stop the standalone browser server before running `npm run desktop`; the desktop
 - Local SQLite snapshots every 3 hours while the app is running, with rolling 48-hour (2-day) retention and recovery from backup history.
 - Encrypted portable `.karivo` exports to a chosen folder/USB drive, plus validated restore on an existing or fresh installation.
 - A safety snapshot before restoration, explicit replacement confirmation, and sign-in after restore.
+- Google Drive OAuth, daily backups, and direct restore for every backup type.
 
 ## Data and backups
 
 The desktop app stores `karivo.sqlite3` in the operating system's application-data folder for `com.karivo.desktop`; snapshots are in its `backups` subfolder. On macOS this is normally `~/Library/Application Support/com.karivo.desktop`; on Windows use the application-data location resolved by Tauri for the current user. Avoid copying the active database alone while it is open: SQLite WAL records may be in separate files.
 
-Local snapshots are **unencrypted copies on the same disk**. They cannot protect against loss of that disk. Portable exports use Argon2-derived keys and AES-256-GCM authenticated encryption. Keep the export's recovery passphrase separately; it is required on a replacement computer. Exports currently support databases up to 256 MB and refuse to overwrite an existing filename.
+All Karivo backups are **unencrypted SQLite copies**. Anyone who can access a backup file can read its records; keep backup files on a private, secure drive. Local snapshots cannot protect against loss of the computer. Portable exports support databases up to 256 MB and refuse to overwrite an existing filename.
 
-Use **Backups & recovery → Export encrypted backup** to save a portable archive. Use **Restore snapshot** in backup history for an existing local snapshot, or **Restore a backup** for a portable archive. Fresh installations offer **Have a backup? Restore your shop** before setup. Restore replaces records rather than merging them and requires typing `RESTORE`.
+Use **Backups & recovery → Export backup** to save a portable file. Use **Restore snapshot** in backup history for an existing local snapshot, or **Restore a backup** for a portable file. Fresh installations offer **Have a backup? Restore your shop** before setup. Restore replaces records rather than merging them and requires typing `RESTORE`.
 
-Google Drive is explicitly marked **not implemented yet**. No cloud upload occurs in this build. Automatic local snapshots run on startup/within a minute after setup and when the last successful local snapshot is at least 3 hours old; they do not run when the app is closed or the computer is asleep.
+Google Drive backups run only in desktop builds configured with `KARIVO_GOOGLE_CLIENT_ID` and `KARIVO_GOOGLE_CLIENT_SECRET`, or with `google-drive-client.json` in the app's `google-drive` data folder. Anyone who can access a Drive or portable backup can read its records. Automatic local snapshots run on startup/within a minute after setup and when the last successful local snapshot is at least 3 hours old; they do not run when the app is closed or the computer is asleep.
 
 ## Development checks and builds
 
