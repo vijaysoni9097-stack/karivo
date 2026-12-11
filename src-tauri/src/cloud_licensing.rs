@@ -88,6 +88,8 @@ impl LicenseManager {
     pub fn online_state(&self)->Result<OnlineStatus>{let c=self.credential()?;Ok(OnlineStatus{registered:c.registered,reference:c.reference,licence:self.status()?})}
     pub fn register_online(&mut self,contact:Contact)->Result<OnlineStatus>{
         ensure!(contact.consent,"Agree to register this computer.");
+        ensure!(!contact.phone.trim().is_empty(),"Phone number is required.");
+        ensure!(!contact.business_name.trim().is_empty(),"Business name is required.");
         let c=self.credential()?;
         let machine=std::env::var(if cfg!(windows){"COMPUTERNAME"}else{"HOSTNAME"}).ok().filter(|v|!v.trim().is_empty()).unwrap_or_else(||{
             if cfg!(target_os="macos"){std::process::Command::new("/bin/hostname").output().ok().map(|o|String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or("Mac".into())}else{"Computer".into()}
