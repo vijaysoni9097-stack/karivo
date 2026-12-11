@@ -1,4 +1,5 @@
 pub mod backups;
+pub mod drive_backup;
 pub mod billing;
 pub mod calculations;
 pub mod cashbook;

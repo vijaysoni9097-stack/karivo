@@ -1,3 +1,4 @@
+import { DriveBackupReminder } from './components/DriveBackup';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -402,7 +403,7 @@ export default function App() {
               </button>
             </div>
             <div className="version">
-              KARIVO <span>v0.8.1 · Development build</span>
+              KARIVO <span>v0.8.2</span>
             </div>
           </div>
         </aside>
@@ -453,6 +454,7 @@ export default function App() {
                 <button onClick={() => setRoute('license')}>License & renewal</button>
               </div>
             )}
+          <DriveBackupReminder desktop={isDesktop} token={session.token} />
           {backupError && (
             <div className="backup-error" role="alert">
               <CloudOff size={17} />
@@ -528,6 +530,7 @@ export default function App() {
             {route === 'backups' && (
               <Backups
                 {...props}
+                token={session.token}
                 backup={() => void localBackup()}
                 busy={backupBusy}
                 desktop={isDesktop}
@@ -765,7 +768,7 @@ function Auth({
             <Database size={16} />
             <p>
               Your working records are saved on this computer.
-              <br />A Google account is only needed for future Drive backups.
+              <br />A Google account is only needed for optional Drive backups.
             </p>
           </div>
         </div>

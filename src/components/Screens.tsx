@@ -1,10 +1,10 @@
 import { useState } from 'react';
+import { DriveBackupCard } from './DriveBackup';
 import {
   ArrowDownLeft,
   ArrowUpRight,
   ArrowRight,
   Clock3,
-  Cloud,
   Database,
   Download,
   HardDrive,
@@ -838,7 +838,8 @@ export function Backups({
   backup,
   busy,
   desktop,
-}: ScreenProps & { backup: () => void; busy: boolean; desktop: boolean }) {
+  token,
+}: ScreenProps & { backup: () => void; busy: boolean; desktop: boolean; token: string }) {
   const latest = data.backups.find((b) => b.kind === 'local');
   return (
     <>
@@ -890,25 +891,7 @@ export function Backups({
           </button>
           <small>Keep your passphrase somewhere safe, away from the backup.</small>
         </section>
-        <section className="panel backup-option coming-soon">
-          <div className="backup-icon">
-            <Cloud size={23} />
-          </div>
-          <span className="badge muted">Not implemented yet</span>
-          <h2>Google Drive</h2>
-          <p>
-            Automatic off-device backups are planned. No records are currently uploaded to Google
-            Drive.
-          </p>
-          <div className="backup-detail">
-            <Cloud size={15} />
-            Google OAuth setup and upload queue required
-          </div>
-          <button className="button" disabled>
-            Drive connection unavailable
-          </button>
-          <small>Use encrypted USB exports for an off-device copy in this build.</small>
-        </section>
+        <DriveBackupCard desktop={desktop} token={token} />
       </div>
       <section className="panel restore-panel">
         <div className="inline-heading">

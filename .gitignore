@@ -18,3 +18,5 @@ test-results/
 **/*private-key*.pem
 __pycache__/
 
+
+artifacts/

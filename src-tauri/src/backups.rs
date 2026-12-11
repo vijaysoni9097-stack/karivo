@@ -356,6 +356,16 @@ impl Database {
         Ok(removed)
     }
 
+    pub(crate) fn drive_snapshot(&self, password: &str) -> Result<Vec<u8>> {
+        let temp = NamedTempFile::new_in(&self.root)?;
+        self.snapshot_file(temp.path())?;
+        ensure!(fs::metadata(temp.path())?.len() <= MAX_BACKUP, "This database exceeds the 256 MB backup limit.");
+        let original = fs::read(temp.path())?;
+        let encrypted = encrypt(&original, password)?;
+        ensure!(decrypt(&encrypted, password)? == original, "Backup verification failed.");
+        Ok(encrypted)
+    }
+
     pub fn manual_local_backup(&mut self, token: &str) -> Result<()> {
         self.authorize(token)?;
         self.create_local_backup()
