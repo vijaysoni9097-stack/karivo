@@ -51,6 +51,7 @@ export type Route =
   | 'types'
   | 'backups'
   | 'settings'
+  | 'offers'
   | 'license';
 export type Modal =
   | 'sale'

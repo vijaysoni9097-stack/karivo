@@ -11,6 +11,7 @@ import {
   CloudOff,
   Database,
   Gem,
+  Gift,
   LayoutDashboard,
   LoaderCircle,
   KeyRound,
@@ -31,6 +32,7 @@ import { Ledger } from './components/Ledger';
 import { CashBook } from './components/CashBook';
 import { Expenses } from './components/Expenses';
 import { RateHistory } from './components/RateHistory';
+import { ProductOffers } from './components/ProductOffers';
 import { businessDate, displayDate } from './lib/calculations';
 import { Alert, Brand, Dialog, Field, LicenseNotice, Submit, useFormAction } from './components/ui';
 import {
@@ -68,6 +70,7 @@ const routes = [
   { id: 'rates', label: 'Rate history', icon: Gem },
   { id: 'types', label: 'Item types', icon: Settings2 },
   { id: 'backups', label: 'Backups & recovery', icon: Database },
+  { id: 'offers', label: 'Offers & updates', icon: Gift },
   { id: 'settings', label: 'Shop & GST settings', icon: Settings2 },
   { id: 'license', label: 'License & activation', icon: KeyRound },
 ] as const;
@@ -544,6 +547,7 @@ export default function App() {
                 desktop={isDesktop}
               />
             )}
+            {route === 'offers' && <ProductOffers />}
           </main>
           <footer className="app-footer">
             <LicenseNotice />
