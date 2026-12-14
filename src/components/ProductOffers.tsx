@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { ExternalLink, Gift, RefreshCw } from 'lucide-react';
 import { cacheProductOffers, fetchProductOffers, offerHref, readCachedProductOffers, type ProductOffer } from '../lib/productOffers';
 
@@ -8,7 +8,7 @@ export function ProductOffers() {
   const [status, setStatus] = useState('');
   const [error, setError] = useState('');
 
-  async function refresh() {
+  const refresh = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
@@ -27,9 +27,13 @@ export function ProductOffers() {
     } finally {
       setLoading(false);
     }
-  }
+  }, []);
 
-  useEffect(() => { void refresh(); }, []);
+  useEffect(() => {
+    void refresh();
+    const intervalId = window.setInterval(() => void refresh(), 5 * 60 * 1000);
+    return () => window.clearInterval(intervalId);
+  }, [refresh]);
 
   return (
     <section>
